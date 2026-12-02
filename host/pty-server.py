@@ -199,6 +199,8 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
     mime, _ = mimetypes.guess_type(str(file_path))
     if file_path.suffix == ".wasm":
         mime = "application/wasm"
+    elif file_path.suffix == ".svg":
+        mime = "image/svg+xml"
     elif file_path.suffix in (".js", ".mjs"):
         mime = "application/javascript; charset=utf-8"
     elif mime is None:

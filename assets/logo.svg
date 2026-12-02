@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="termigan-logo" aria-labelledby="logo-svg-title logo-svg-desc" width="240" height="240" viewBox="0 0 56 51" fill="none">
+  <title id="logo-svg-title">The Termigan logo</title>
+  <desc id="logo-svg-desc">An origami winter rock ptarmigan made of faceted polygons</desc>
+  <style>
+    #termigan-logo { overflow: visible; }
+    .logo-light { fill: #e7edf5; }
+    .logo-dark { fill: #c0cde0; }
+    .logo-shadow { fill: #93a4bd; }
+    .logo-ink { fill: #1e2533; }
+    .logo-beak { fill: #354259; }
+    .logo-comb { fill: #dc2626; }
+    .logo-star { opacity: 0; }
+    #logo-star-glow stop { stop-color: #8b5cf6; }
+    .logo-flare {
+      stroke: #8b5cf6;
+      stroke-opacity: .4;
+      vector-effect: non-scaling-stroke;
+    }
+    .logo-core { fill: #6d28d9; }
+    @media (prefers-color-scheme: light) {
+      .logo-glow { display: none; }
+    }
+    @media (prefers-color-scheme: dark) {
+      .logo-light { fill: #f1f5f9; }
+      .logo-dark { fill: #c8d4e4; }
+      .logo-shadow { fill: #9aaac0; }
+      .logo-ink { fill: #2c3547; }
+      .logo-beak { fill: #445169; }
+      .logo-comb { fill: #ef4444; }
+      #logo-star-glow stop { stop-color: #9650ff; }
+      .logo-flare { stroke: #9650ff; }
+      .logo-core { fill: #d6b4ff; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #termigan-logo > path,
+      #termigan-logo .logo-star {
+        animation: logo-face .45s ease-out backwards;
+        animation-delay: calc(.4s + var(--i) * .18s);
+      }
+      #termigan-logo > path {
+        stroke: #8088e2;
+        stroke-opacity: 0;
+        stroke-linejoin: round;
+        vector-effect: non-scaling-stroke;
+      }
+      #termigan-logo .logo-star { animation-name: logo-star; }
+      @keyframes logo-face {
+        from { fill-opacity: 0; stroke-opacity: 1; }
+      }
+      @keyframes logo-star {
+        from { opacity: 1; }
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) and (prefers-color-scheme: dark) {
+      #termigan-logo > path { stroke: #4860ff; }
+    }
+  </style>
+  <path style="--i:0" d="M1.5 41.4 10.4 36.2 12.4 40.2Z" class="logo-ink"/>
+  <path style="--i:1" d="M10.4 36.2 16.4 30 15 39.1 12.4 40.2Z" class="logo-dark"/>
+  <path style="--i:2" d="M16.4 30 24 18.6 35.8 24.8 14.4 43 15 39.1Z" class="logo-light"/>
+  <path style="--i:3" d="M24 18.6 37.4 12.6 46.2 11.4 35.8 24.8Z" class="logo-dark"/>
+  <path style="--i:4" d="M46.2 11.4 50.8 22 48.8 32 41.8 39.4 35.8 24.8Z" class="logo-light"/>
+  <path style="--i:5" d="M14.4 43 35.8 24.8 41.8 39.4 37 41 32 41.6 27 42.2 19.6 42Z" class="logo-dark"/>
+  <path style="--i:6" d="M27 42.2 32 41.6 32.4 46.8 37.2 48.6 30.2 48.6Z" class="logo-shadow"/>
+  <path style="--i:6" d="M37 41 41.8 39.4 43.4 47 49.4 49.2 41.4 49.2Z" class="logo-light"/>
+  <path style="--i:7" d="M37.4 12.6 39.8 5.2 45.6 1.8 49.6 3.6 51.1 5.5 49.1 4.9 46.8 2.9 44 4.4 43.3 5.3 48 7.5 50.2 7.9 46.2 11.4Z" class="logo-light"/>
+  <path style="--i:8" d="M44 4.4 46.8 2.9 49.1 4.9 43.3 5.3Z" class="logo-comb"/>
+  <path style="--i:8" d="M43.3 5.3 49.1 4.9 51.1 5.5 50.2 7.9 48 7.5Z" class="logo-ink"/>
+  <path style="--i:9" d="M51.1 5.5 54.6 8.1 50.2 7.9Z" class="logo-beak"/>
+  <defs>
+    <radialGradient id="logo-star-glow">
+      <stop offset="0" stop-opacity=".5"/>
+      <stop offset=".3" stop-opacity=".2"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <g id="logo-star">
+      <circle class="logo-glow" r="4.5" fill="url(#logo-star-glow)"/>
+      <path class="logo-flare" d="M-2 0H2M0-2V2"/>
+      <circle class="logo-core" r=".5"/>
+    </g>
+  </defs>
+  <use class="logo-star" style="--i:0" href="#logo-star" x="1.5" y="41.4"/>
+  <use class="logo-star" style="--i:1" href="#logo-star" x="10.4" y="36.2"/>
+  <use class="logo-star" style="--i:2" href="#logo-star" x="16.4" y="30"/>
+  <use class="logo-star" style="--i:2" href="#logo-star" x="24" y="18.6"/>
+  <use class="logo-star" style="--i:2" href="#logo-star" x="14.4" y="43"/>
+  <use class="logo-star" style="--i:3" href="#logo-star" x="37.4" y="12.6"/>
+  <use class="logo-star" style="--i:3" href="#logo-star" x="35.8" y="24.8"/>
+  <use class="logo-star" style="--i:4" href="#logo-star" x="50.8" y="22"/>
+  <use class="logo-star" style="--i:4" href="#logo-star" x="48.8" y="32"/>
+  <use class="logo-star" style="--i:5" href="#logo-star" x="41.8" y="39.4"/>
+  <use class="logo-star" style="--i:6" href="#logo-star" x="30.2" y="48.6"/>
+  <use class="logo-star" style="--i:6" href="#logo-star" x="49.4" y="49.2"/>
+  <use class="logo-star" style="--i:7" href="#logo-star" x="45.6" y="1.8"/>
+  <use class="logo-star" style="--i:9" href="#logo-star" x="51.1" y="5.5"/>
+  <use class="logo-star" style="--i:9" href="#logo-star" x="54.6" y="8.1"/>
+</svg>

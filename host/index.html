@@ -9,6 +9,7 @@
         html, body {
             margin: 0;
             height: 100%;
+            color-scheme: dark;
             background: #0a0d12;
             color: #e6edf3;
             font-family: system-ui, -apple-system, sans-serif;
@@ -117,6 +118,18 @@
             display: flex;
             align-items: center;
             gap: 6px;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin-right: 4px;
+        }
+        .brand-logo {
+            height: 24px;
+            width: auto;
+            display: block;
+            overflow: visible;
         }
         button {
             background: #1d2430;
@@ -316,7 +329,10 @@
     </nav>
     <header>
         <div class="toolbar-group">
-            <strong>Termigan</strong>
+            <span class="brand">
+                <img class="brand-logo" src="../assets/logo.svg" alt="Termigan logo" />
+                <strong>Termigan</strong>
+            </span>
             <button id="btn-split-right" title="Split active pane right (Ctrl+` then v)">Split Right</button>
             <button id="btn-split-down" title="Split active pane down (Ctrl+` then h)">Split Down</button>
             <span id="leader-status" class="leader-pill">Alt+1..9 / Alt+[ ] / Alt+Left Right / Alt+T | Ctrl+` then w/e/v/h/x/t</span>
