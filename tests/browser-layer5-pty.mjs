@@ -257,11 +257,30 @@ try {
     const afterClosePane = await session.cdp.eval(`window.__hostPanes.length`);
     assert.equal(afterClosePane, 1, "closing bottom split pane should leave top pane alive");
 
-    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "1", modifiers: 1 });
-    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "1", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "1", code: "Digit1", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "1", code: "Digit1", modifiers: 1 });
     await new Promise((r) => setTimeout(r, 150));
     const alt1TabId = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
     assert.equal(alt1TabId, 1, "Alt+1 shortcut should switch back to Tab 1");
+
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "\u2020", code: "KeyT", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "\u2020", code: "KeyT", modifiers: 1 });
+    await new Promise((r) => setTimeout(r, 350));
+    const afterAltT = await session.cdp.eval(`({ count: window.__hostTabs.length, activeId: window.__hostApi.getActiveTab().id })`);
+    assert.equal(afterAltT.count, 3, "Option/Alt+T with layout-transformed key must create Tab 3");
+    assert.equal(afterAltT.activeId, 3);
+
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "9", code: "Digit9", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "9", code: "Digit9", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowLeft", code: "ArrowLeft", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowLeft", code: "ArrowLeft", modifiers: 1 });
+    await new Promise((r) => setTimeout(r, 150));
+    const afterAltLeft = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
+    assert.equal(afterAltLeft, 1, "Alt+Left must navigate tab history back to Tab 1");
+
+    await typeString(session.cdp, "echo NO_ALT_LEAK\n");
+    const tab1Clean = await waitForPaneText(session.cdp, 0, "NO_ALT_LEAK");
+    assert.ok(!tab1Clean.includes("(arg:"), "Alt+9 on missing tab must not leak readline arg to terminal");
 
     assert.equal(errors.length, 0, `page exceptions: ${errors.join("; ")}`);
 

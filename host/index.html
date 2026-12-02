@@ -308,8 +308,8 @@
 <body>
     <nav id="tab-strip">
         <div class="nav-controls">
-            <button id="btn-nav-back" class="icon-btn" title="Previous visited tab (Alt+[)">&larr;</button>
-            <button id="btn-nav-fwd" class="icon-btn" title="Next visited tab (Alt+])">&rarr;</button>
+            <button id="btn-nav-back" class="icon-btn" title="Back in tab history (Alt+Left)">&larr;</button>
+            <button id="btn-nav-fwd" class="icon-btn" title="Forward in tab history (Alt+Right)">&rarr;</button>
         </div>
         <div id="tab-list"></div>
         <button id="btn-new-tab" title="New tab (Alt+T)">+</button>
@@ -317,9 +317,9 @@
     <header>
         <div class="toolbar-group">
             <strong>Termigan</strong>
-            <button id="btn-split-right" title="Split active pane right">Split Right</button>
-            <button id="btn-split-down" title="Split active pane down">Split Down</button>
-            <span id="leader-status" class="leader-pill">Alt+1..9 tabs | Ctrl+` then w/e/v/h/t</span>
+            <button id="btn-split-right" title="Split active pane right (Ctrl+` then v)">Split Right</button>
+            <button id="btn-split-down" title="Split active pane down (Ctrl+` then h)">Split Down</button>
+            <span id="leader-status" class="leader-pill">Alt+1..9 / Alt+[ ] / Alt+Left Right / Alt+T | Ctrl+` then w/e/v/h/x/t</span>
         </div>
         <div class="toolbar-group">
             <button id="btn-esc">Esc</button>
@@ -374,8 +374,101 @@
             leaderArmed = armed;
             leaderPill.classList.toggle("armed", armed);
             leaderPill.textContent = armed
-                ? "Leader: w (Ctrl+W), e (Expand), v (Split Right), h (Split Down), t (New Tab)"
-                : "Alt+1..9 tabs | Ctrl+` then w/e/v/h/t";
+                ? "Leader: w (Ctrl+W), e (Expand), v (Split Right), h (Split Down), x (Close), t (New Tab)"
+                : "Alt+1..9 / Alt+[ ] / Alt+Left Right / Alt+T | Ctrl+` then w/e/v/h/x/t";
+        }
+
+        function handleHostShortcut(ev, pane) {
+            const code = ev.code || "";
+            const keyLower = typeof ev.key === "string" ? ev.key.toLowerCase() : "";
+            const targetPane = pane || activePane;
+
+            if (leaderArmed) {
+                ev.preventDefault();
+                setLeader(false);
+                if (code === "KeyW" || keyLower === "w") {
+                    targetPane?.viewer.sendKey({ key: "w", ctrl: true });
+                } else if (code === "KeyE" || keyLower === "e") {
+                    if (targetPane) {
+                        targetPane.viewer.setExpanded(!targetPane.viewer.getState().expanded);
+                    }
+                } else if (code === "KeyV" || keyLower === "v") {
+                    if (targetPane) {
+                        splitPane(targetPane, "row");
+                    }
+                } else if (code === "KeyH" || keyLower === "h") {
+                    if (targetPane) {
+                        splitPane(targetPane, "col");
+                    }
+                } else if (code === "KeyX" || keyLower === "x") {
+                    if (targetPane) {
+                        closePane(targetPane);
+                    }
+                } else if (code === "KeyT" || keyLower === "t") {
+                    createTab();
+                } else if (code === "KeyN" || keyLower === "n") {
+                    cycleTab(1);
+                } else if (code === "KeyP" || keyLower === "p") {
+                    cycleTab(-1);
+                } else if (code === "Backquote" || ev.key === "`") {
+                    targetPane?.viewer.sendKey({ key: "`", ctrl: true });
+                }
+                return true;
+            }
+
+            if (ev.ctrlKey && !ev.altKey && !ev.metaKey && (code === "Backquote" || ev.key === "`")) {
+                ev.preventDefault();
+                setLeader(true);
+                return true;
+            }
+
+            if (ev.ctrlKey && ev.shiftKey && !ev.altKey && !ev.metaKey && (code === "KeyE" || keyLower === "e")) {
+                ev.preventDefault();
+                if (targetPane) {
+                    targetPane.viewer.setExpanded(!targetPane.viewer.getState().expanded);
+                }
+                return true;
+            }
+
+            if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+                const digitMatch = code.match(/^Digit([1-9])$/);
+                const digit = digitMatch ? Number(digitMatch[1]) : (ev.key >= "1" && ev.key <= "9" ? Number(ev.key) : 0);
+                if (digit >= 1 && digit <= 9) {
+                    ev.preventDefault();
+                    const targetTab = tabs[digit - 1];
+                    if (targetTab) {
+                        selectTab(targetTab, true);
+                    }
+                    return true;
+                }
+                if (code === "BracketLeft" || ev.key === "[") {
+                    ev.preventDefault();
+                    cycleTab(-1);
+                    return true;
+                }
+                if (code === "BracketRight" || ev.key === "]") {
+                    ev.preventDefault();
+                    cycleTab(1);
+                    return true;
+                }
+                if (code === "ArrowLeft" || ev.key === "ArrowLeft") {
+                    ev.preventDefault();
+                    navigateHistory(-1);
+                    return true;
+                }
+                if (code === "ArrowRight" || ev.key === "ArrowRight") {
+                    ev.preventDefault();
+                    navigateHistory(1);
+                    return true;
+                }
+                if (code === "KeyT" || keyLower === "t") {
+                    ev.preventDefault();
+                    createTab();
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         function syncHostGlobals() {
@@ -715,63 +808,9 @@
             });
 
             viewer.setKeyInterceptor((ev) => {
-                if (leaderArmed) {
-                    ev.preventDefault();
-                    setLeader(false);
-                    const k = ev.key.toLowerCase();
-                    if (k === "w") {
-                        viewer.sendKey({ key: "w", ctrl: true });
-                    } else if (k === "e") {
-                        viewer.setExpanded(!viewer.getState().expanded);
-                    } else if (k === "v") {
-                        splitPane(pane, "row");
-                    } else if (k === "h") {
-                        splitPane(pane, "col");
-                    } else if (k === "t") {
-                        createTab();
-                    } else if (k === "n") {
-                        cycleTab(1);
-                    } else if (k === "p") {
-                        cycleTab(-1);
-                    } else if (k === "`") {
-                        viewer.sendKey({ key: "`", ctrl: true });
-                    }
+                if (handleHostShortcut(ev, pane)) {
+                    ev.__termiganHostHandled = true;
                     return "host";
-                }
-                if (ev.ctrlKey && ev.key === "`") {
-                    ev.preventDefault();
-                    setLeader(true);
-                    return "host";
-                }
-                if (ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === "e") {
-                    ev.preventDefault();
-                    viewer.setExpanded(!viewer.getState().expanded);
-                    return "host";
-                }
-                if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
-                    if (ev.key >= "1" && ev.key <= "9") {
-                        const target = tabs[Number(ev.key) - 1];
-                        if (target) {
-                            ev.preventDefault();
-                            selectTab(target, true);
-                            return "host";
-                        }
-                    }
-                    if (ev.key === "[") {
-                        ev.preventDefault();
-                        cycleTab(-1);
-                        return "host";
-                    }
-                    if (ev.key === "]") {
-                        ev.preventDefault();
-                        cycleTab(1);
-                        return "host";
-                    }
-                    if (ev.key.toLowerCase() === "t") {
-                        ev.preventDefault();
-                        createTab();
-                        return "host";
-                    }
                 }
                 return "terminal";
             });
@@ -1000,6 +1039,13 @@
         document.getElementById("btn-tab").addEventListener("click", () => activePane?.viewer.sendKey({ key: "Tab" }));
         document.getElementById("btn-ctrlc").addEventListener("click", () => activePane?.viewer.sendKey({ key: "c", ctrl: true }));
         document.getElementById("btn-ctrlw").addEventListener("click", () => activePane?.viewer.sendKey({ key: "w", ctrl: true }));
+
+        window.addEventListener("keydown", (ev) => {
+            if (ev.__termiganHostHandled) {
+                return;
+            }
+            handleHostShortcut(ev, activePane);
+        });
 
         await createTab({ splitInitial: true });
     </script>
