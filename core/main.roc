@@ -1,12 +1,14 @@
-package [
-    Color,
-    Style,
-    Cell,
-    Row,
-    Modes,
-    Cursor,
-    Parser,
-    KeyEncoder,
-    FrameCodec,
-    Terminal,
-] { roc: "0.1.0" }
+package
+	[
+		Cell,
+		Color,
+		Cursor,
+		FrameCodec,
+		KeyEncoder,
+		Modes,
+		Parser,
+		Row,
+		Style,
+		Terminal,
+	]
+	{ roc: "0.1.0" }

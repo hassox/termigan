@@ -254,7 +254,7 @@ export class CanvasRenderer {
         const totalW = this._cols * cw;
 
         ctx.fillStyle = this._theme.background;
-        ctx.fillRect(this._padX, y, totalW, ch);
+        ctx.fillRect(0, y, this._padX * 2 + totalW, ch);
 
         if (!rowData) {
             return;
@@ -296,7 +296,7 @@ export class CanvasRenderer {
 
             if (this._isCellSelected(absRow, c)) {
                 ctx.fillStyle = this._theme.selection;
-                ctx.fillRect(x, y, w + 0.5, ch);
+                ctx.fillRect(x, y, Math.ceil(w), ch);
             }
 
             if (!invisible && cell.cp > 32) {

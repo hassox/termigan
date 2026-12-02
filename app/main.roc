@@ -1,18 +1,18 @@
 app [
-    create,
-    reset,
-    write,
-    resize,
-    render,
-    encode_key,
-    encode_paste,
-    encode_wheel,
-    take_replies,
-    get_title,
-    get_text,
+	create,
+	encode_key,
+	encode_paste,
+	encode_wheel,
+	get_text,
+	get_title,
+	render,
+	reset,
+	resize,
+	take_replies,
+	write,
 ] {
-    pf: platform "../platform/main.roc",
-    core: "../core/main.roc",
+	core: "../core/main.roc",
+	pf: platform "../platform/main.roc",
 }
 
 import core.Terminal
@@ -34,8 +34,8 @@ render = |t, offset, force_full| t.render(offset, force_full != 0)
 
 encode_key : Terminal, List(U8), U8 -> (Terminal, List(U8))
 encode_key = |t, key_utf8, mods| {
-    key = Str.from_utf8(key_utf8) ?? ""
-    (t, t.encode_key(key, mods))
+	key = Str.from_utf8(key_utf8) ?? ""
+	(t, t.encode_key(key, mods))
 }
 
 encode_paste : Terminal, List(U8) -> (Terminal, List(U8))

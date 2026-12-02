@@ -1,7 +1,7 @@
 Color := [
-    Default,
-    Indexed(U8),
-    Rgb(U8, U8, U8),
+	Default,
+	Indexed(U8),
+	Rgb(U8, U8, U8),
 ].{
-    is_eq : _
+	is_eq : _
 }

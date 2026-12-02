@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Termigan Host Demo</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: #0a0d12;
+            color: #e6edf3;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 14px;
+            background: #121720;
+            border-bottom: 1px solid #252c38;
+            font-size: 13px;
+        }
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        button {
+            background: #1d2430;
+            color: #e6edf3;
+            border: 1px solid #303846;
+            border-radius: 5px;
+            padding: 4px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        button:hover { background: #273142; }
+        button.active {
+            background: #1f6feb;
+            border-color: #388bfd;
+            color: #ffffff;
+        }
+        #workspace {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding: 10px;
+            min-height: 0;
+        }
+        #workspace.single {
+            grid-template-columns: 1fr;
+        }
+        .pane-card {
+            display: flex;
+            flex-direction: column;
+            background: #0f1117;
+            border: 1px solid #2a313c;
+            border-radius: 8px;
+            overflow: hidden;
+            min-width: 0;
+            min-height: 0;
+        }
+        .pane-card.focused {
+            border-color: #58a6ff;
+            box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.35);
+        }
+        .pane-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 5px 10px;
+            background: #151a24;
+            border-bottom: 1px solid #242b36;
+            font-size: 12px;
+            gap: 8px;
+        }
+        .pane-title {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #c9d1d9;
+        }
+        .pane-slot {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .leader-pill {
+            font-size: 11px;
+            color: #8b949e;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: #1a202c;
+        }
+        .leader-pill.armed {
+            background: #9e6a03;
+            color: #ffffff;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="toolbar-group">
+            <strong>Termigan</strong>
+            <button id="layout-single">Single</button>
+            <button id="layout-split" class="active">Split (2 PTYs)</button>
+            <span id="leader-status" class="leader-pill">Leader: Ctrl+` then w/e</span>
+        </div>
+        <div class="toolbar-group">
+            <button id="btn-esc">Esc</button>
+            <button id="btn-tab">Tab</button>
+            <button id="btn-ctrlc">Ctrl+C</button>
+            <button id="btn-ctrlw">Ctrl+W</button>
+        </div>
+    </header>
+    <main id="workspace"></main>
+    <script type="module">
+        import { createTermiganViewer } from "../web/termigan.js";
+
+        const workspace = document.getElementById("workspace");
+        const leaderPill = document.getElementById("leader-status");
+        const panes = [];
+        let activePane = null;
+        let leaderArmed = false;
+
+        function setLeader(armed) {
+            leaderArmed = armed;
+            leaderPill.classList.toggle("armed", armed);
+            leaderPill.textContent = armed ? "Leader armed: press w (Ctrl+W) or e (Expand)" : "Leader: Ctrl+` then w/e";
+        }
+
+        async function mountPane(label, initCols, initRows) {
+            const card = document.createElement("section");
+            card.className = "pane-card";
+
+            const bar = document.createElement("div");
+            bar.className = "pane-bar";
+
+            const titleEl = document.createElement("span");
+            titleEl.className = "pane-title";
+            titleEl.textContent = label;
+
+            const actions = document.createElement("div");
+            actions.className = "toolbar-group";
+
+            const mirrorBtn = document.createElement("button");
+            mirrorBtn.textContent = "Mirror";
+            mirrorBtn.className = "active";
+
+            const fitBtn = document.createElement("button");
+            fitBtn.textContent = "Fit";
+
+            const expandBtn = document.createElement("button");
+            expandBtn.textContent = "Expand";
+
+            actions.append(mirrorBtn, fitBtn, expandBtn);
+            bar.append(titleEl, actions);
+
+            const slot = document.createElement("div");
+            slot.className = "pane-slot";
+
+            card.append(bar, slot);
+            workspace.appendChild(card);
+
+            const viewer = await createTermiganViewer(slot, {
+                wasmUrl: "../dist/termigan.wasm",
+                cols: initCols,
+                rows: initRows,
+                scrollbackCap: 10000,
+            });
+
+            const proto = location.protocol === "https:" ? "wss:" : "ws:";
+            const ws = new WebSocket(`${proto}//${location.host}/ws/pty?cols=${initCols}&rows=${initRows}`);
+            ws.binaryType = "arraybuffer";
+
+            const readyPromise = new Promise((resolve) => {
+                ws.addEventListener("open", () => resolve(true), { once: true });
+            });
+
+            const pane = { label, card, slot, viewer, ws, readyPromise, titleEl, mirrorBtn, fitBtn, expandBtn };
+
+            ws.addEventListener("message", (ev) => {
+                if (typeof ev.data === "string") {
+                    const msg = JSON.parse(ev.data);
+                    if (msg.type === "size") {
+                        viewer.setRemoteSize(msg.cols, msg.rows);
+                    }
+                    return;
+                }
+                viewer.write(new Uint8Array(ev.data));
+            });
+
+            viewer.onInput((bytes) => {
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(bytes);
+                }
+            });
+
+            viewer.onResize((cols, rows) => {
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: "resize", cols, rows }));
+                }
+            });
+
+            viewer.onFocus(() => {
+                activePane = pane;
+                for (const p of panes) {
+                    p.card.classList.toggle("focused", p === pane);
+                }
+            });
+
+            viewer.onBlur(() => {
+                card.classList.remove("focused");
+            });
+
+            viewer.onTitleChange((title) => {
+                titleEl.textContent = title ? `${label} - ${title}` : label;
+            });
+
+            viewer.onExpandedChange((expanded) => {
+                expandBtn.classList.toggle("active", expanded);
+                expandBtn.textContent = expanded ? "Restore" : "Expand";
+            });
+
+            viewer.setKeyInterceptor((ev) => {
+                if (leaderArmed) {
+                    ev.preventDefault();
+                    setLeader(false);
+                    const k = ev.key.toLowerCase();
+                    if (k === "w") {
+                        viewer.sendKey({ key: "w", ctrl: true });
+                    } else if (k === "e") {
+                        viewer.setExpanded(!viewer.getState().expanded);
+                    } else if (k === "`") {
+                        viewer.sendKey({ key: "`", ctrl: true });
+                    }
+                    return "host";
+                }
+                if (ev.ctrlKey && ev.key === "`") {
+                    ev.preventDefault();
+                    setLeader(true);
+                    return "host";
+                }
+                if (ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === "e") {
+                    ev.preventDefault();
+                    viewer.setExpanded(!viewer.getState().expanded);
+                    return "host";
+                }
+                return "terminal";
+            });
+
+            mirrorBtn.addEventListener("click", () => {
+                viewer.setSizeMode("mirror");
+                mirrorBtn.classList.add("active");
+                fitBtn.classList.remove("active");
+            });
+
+            fitBtn.addEventListener("click", () => {
+                viewer.setSizeMode("fit");
+                fitBtn.classList.add("active");
+                mirrorBtn.classList.remove("active");
+            });
+
+            expandBtn.addEventListener("click", () => {
+                viewer.setExpanded(!viewer.getState().expanded);
+            });
+
+            panes.push(pane);
+            await readyPromise;
+            return pane;
+        }
+
+        const p1 = await mountPane("PTY 1", 80, 24);
+        const p2 = await mountPane("PTY 2", 80, 24);
+        p1.viewer.focus();
+
+        document.getElementById("layout-single").addEventListener("click", (ev) => {
+            workspace.classList.add("single");
+            p2.card.style.display = "none";
+            ev.currentTarget.classList.add("active");
+            document.getElementById("layout-split").classList.remove("active");
+        });
+
+        document.getElementById("layout-split").addEventListener("click", (ev) => {
+            workspace.classList.remove("single");
+            p2.card.style.display = "";
+            ev.currentTarget.classList.add("active");
+            document.getElementById("layout-single").classList.remove("active");
+        });
+
+        document.getElementById("btn-esc").addEventListener("click", () => activePane?.viewer.sendKey({ key: "Escape" }));
+        document.getElementById("btn-tab").addEventListener("click", () => activePane?.viewer.sendKey({ key: "Tab" }));
+        document.getElementById("btn-ctrlc").addEventListener("click", () => activePane?.viewer.sendKey({ key: "c", ctrl: true }));
+        document.getElementById("btn-ctrlw").addEventListener("click", () => activePane?.viewer.sendKey({ key: "w", ctrl: true }));
+
+        window.__hostPanes = panes;
+    </script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { launchChromium } from "./browser-layer1.mjs";
+
+const artifactDir = "/home/dneighman/.gemini/antigravity-cli/brain/0d051b47-8d28-422c-9e7c-8cb835a841ae/scratch";
+fs.mkdirSync(artifactDir, { recursive: true });
+
+const vimTestFile = "/tmp/termigan_vim_verify.txt";
+try {
+    fs.unlinkSync(vimTestFile);
+} catch {}
+
+function startPtyServer() {
+    return new Promise((resolve, reject) => {
+        const proc = spawn("python3", ["host/pty-server.py", "--port", "0", "--root", "."], {
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+        let out = "";
+        let err = "";
+        const timer = setTimeout(() => reject(new Error(`PTY server start timeout. err=${err}`)), 10000);
+        proc.stdout.on("data", (chunk) => {
+            out += chunk.toString();
+            const m = out.match(/LISTENING\s+127\.0\.0\.1:(\d+)/);
+            if (m) {
+                clearTimeout(timer);
+                resolve({ proc, port: Number(m[1]) });
+            }
+        });
+        proc.stderr.on("data", (chunk) => {
+            err += chunk.toString();
+        });
+        proc.on("exit", (code) => {
+            clearTimeout(timer);
+            reject(new Error(`PTY server exited early (${code}): ${err}`));
+        });
+    });
+}
+
+async function typeString(cdp, str) {
+    for (const ch of str) {
+        if (ch === "\n") {
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", windowsVirtualKeyCode: 13 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
+        } else if (ch === " ") {
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", text: " ", windowsVirtualKeyCode: 32 });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", windowsVirtualKeyCode: 32 });
+        } else {
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch });
+            await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
+        }
+    }
+}
+
+async function waitForPaneText(cdp, paneIndex, needle, timeoutMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        const text = await cdp.eval(`
+            (() => {
+                const p = window.__hostPanes[${paneIndex}];
+                const st = p.viewer.getState();
+                const startRow = st.altScreen ? 0 : st.scrollbackLen;
+                const el = p.viewer.element;
+                const canvas = el.querySelector("canvas");
+                const rect = canvas.getBoundingClientRect();
+                canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: rect.left + 2, clientY: rect.top + 2, bubbles: true, cancelable: true }));
+                window.dispatchEvent(new MouseEvent("mousemove", { clientX: rect.right - 2, clientY: rect.bottom - 2, bubbles: true }));
+                window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+                const txt = p.viewer.getSelectedText();
+                canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0, clientX: rect.left + 2, clientY: rect.top + 2, bubbles: true, cancelable: true }));
+                window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+                return txt;
+            })()
+        `);
+        if (text.includes(needle)) {
+            return text;
+        }
+        await new Promise((r) => setTimeout(r, 120));
+    }
+    throw new Error(`Timed out waiting for ${JSON.stringify(needle)} in pane ${paneIndex}`);
+}
+
+const serverInfo = await startPtyServer();
+const session = await launchChromium(`http://127.0.0.1:${serverInfo.port}/host/index.html`, { width: 1280, height: 760 });
+const errors = [];
+session.cdp.on("Runtime.exceptionThrown", (p) => errors.push(JSON.stringify(p)));
+
+try {
+    const ready = await session.cdp.eval(`
+        (async () => {
+            for (let i = 0; i < 120; i++) {
+                if (window.__hostPanes && window.__hostPanes.length === 2) {
+                    await new Promise((r) => setTimeout(r, 250));
+                    return true;
+                }
+                await new Promise((r) => setTimeout(r, 50));
+            }
+            return false;
+        })()
+    `);
+    assert.equal(ready, true, "host panes did not initialize");
+
+    await session.cdp.eval(`window.__hostPanes[0].viewer.focus()`);
+    await typeString(session.cdp, "echo HELLO_TERMIGAN_PTY\n");
+    await waitForPaneText(session.cdp, 0, "HELLO_TERMIGAN_PTY");
+
+    await typeString(session.cdp, "sleep 30\n");
+    await new Promise((r) => setTimeout(r, 250));
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "c", modifiers: 2 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "c", modifiers: 2 });
+    await new Promise((r) => setTimeout(r, 200));
+    await typeString(session.cdp, "echo AFTER_SIGINT_OK\n");
+    await waitForPaneText(session.cdp, 0, "AFTER_SIGINT_OK");
+
+    await typeString(session.cdp, "echo keep erase_me");
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "`", modifiers: 2 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "`", modifiers: 2 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "w" });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "w" });
+    await typeString(session.cdp, "WORD_OK\n");
+    const afterLeader = await waitForPaneText(session.cdp, 0, "keep WORD_OK");
+    assert.ok(!afterLeader.includes("keep erase_meWORD_OK"), "leader Ctrl+W should erase previous word");
+
+    await typeString(session.cdp, `vim -u NONE -n ${vimTestFile}\n`);
+    let inAlt = false;
+    for (let i = 0; i < 50; i++) {
+        const st = await session.cdp.eval(`window.__hostPanes[0].viewer.getState()`);
+        if (st.altScreen) {
+            inAlt = true;
+            break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(inAlt, true, "vim should enter alternate screen");
+
+    await typeString(session.cdp, "ihello from roc wasm vim");
+    await new Promise((r) => setTimeout(r, 150));
+    const vimShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(artifactDir, "termigan-vim.png"), Buffer.from(vimShot.data, "base64"));
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", windowsVirtualKeyCode: 27 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", windowsVirtualKeyCode: 27 });
+    await new Promise((r) => setTimeout(r, 150));
+    await typeString(session.cdp, ":wq\n");
+
+    let exitedAlt = false;
+    for (let i = 0; i < 50; i++) {
+        const st = await session.cdp.eval(`window.__hostPanes[0].viewer.getState()`);
+        if (!st.altScreen) {
+            exitedAlt = true;
+            break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(exitedAlt, true, "vim should exit alternate screen on :wq");
+    assert.equal(fs.readFileSync(vimTestFile, "utf8"), "hello from roc wasm vim\n");
+
+    await session.cdp.eval(`window.__hostPanes[0].viewer.setExpanded(true)`);
+    await new Promise((r) => setTimeout(r, 200));
+    const expandedShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(artifactDir, "termigan-expanded.png"), Buffer.from(expandedShot.data, "base64"));
+
+    await session.cdp.eval(`window.__hostPanes[0].viewer.setExpanded(false)`);
+    await new Promise((r) => setTimeout(r, 200));
+    await typeString(session.cdp, "echo EXPAND_NO_RECONNECT_OK\n");
+    await waitForPaneText(session.cdp, 0, "EXPAND_NO_RECONNECT_OK");
+
+    await session.cdp.eval(`
+        window.__hostPanes[1].viewer.setSizeMode("fit");
+        window.__hostPanes[1].viewer.focus();
+    `);
+    await new Promise((r) => setTimeout(r, 250));
+    const p2FitCols = await session.cdp.eval(`window.__hostPanes[1].viewer.getState().cols`);
+    await typeString(session.cdp, "echo PANE2_COLS=$(tput cols)\n");
+    await waitForPaneText(session.cdp, 1, `PANE2_COLS=${p2FitCols}`);
+
+    const splitShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(artifactDir, "termigan-split.png"), Buffer.from(splitShot.data, "base64"));
+
+    assert.equal(errors.length, 0, `page exceptions: ${errors.join("; ")}`);
+
+    console.log("Layer 5 real PTY + vim + multi-pane Chromium verification passed:", {
+        vimFileSaved: fs.readFileSync(vimTestFile, "utf8").trim(),
+        pane2FitCols: p2FitCols,
+        screenshots: [
+            path.join(artifactDir, "termigan-split.png"),
+            path.join(artifactDir, "termigan-expanded.png"),
+        ],
+    });
+} finally {
+    await session.close();
+    serverInfo.proc.kill("SIGTERM");
+    try {
+        fs.unlinkSync(vimTestFile);
+    } catch {}
+}

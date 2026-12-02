@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+scripts/verify-models.sh
+roc fmt --check core platform app
+roc test core/Layer2Tests.roc
+scripts/build-wasm.sh
+node tests/layer1.test.mjs
+node tests/layer2.test.mjs
+node tests/layer3-viewport.test.mjs
+node tests/layer4-input.test.mjs
+node tests/browser-layer1.mjs
+node tests/browser-layer3.mjs
+node tests/browser-layer4.mjs
+node tests/browser-layer5-pty.mjs

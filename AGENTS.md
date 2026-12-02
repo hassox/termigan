@@ -66,9 +66,11 @@ Required structure:
 
 ## Commands (update as the project solidifies)
 
-- Model check: `everystate path/to/Spec.tla`
-- Build WASM: (to be recorded once the Roc platform and build steps exist)
-- Run tests: (to be recorded)
+- Model check: `scripts/verify-models.sh` (or `everystate .agents/brain/models/<Spec>.tla -config .agents/brain/models/<Spec>.cfg`)
+- Build WASM: `scripts/build-wasm.sh`
+- Run Roc tests: `roc test core/Layer2Tests.roc`
+- Run full verification suite: `scripts/verify-all.sh`
+- Run local PTY demo host: `python3 host/pty-server.py --port 8080 --root .`
 
 When a command is established, add the exact invocation here and in `status.md`.
 
