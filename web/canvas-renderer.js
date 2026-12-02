@@ -294,7 +294,8 @@ export class CanvasRenderer {
                 ctx.fillRect(x, y, w + 0.5, ch);
             }
 
-            if (this._isCellSelected(absRow, c)) {
+            const cellSelected = this._isCellSelected(absRow, c) || (span === 2 && this._isCellSelected(absRow, c + 1));
+            if (cellSelected) {
                 ctx.fillStyle = this._theme.selection;
                 ctx.fillRect(x, y, Math.ceil(w), ch);
             }

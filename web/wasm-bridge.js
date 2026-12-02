@@ -202,6 +202,21 @@ export class WasmTerminalEngine {
         return this._readAndFreeOut(outLen);
     }
 
+    encodeMouse(button, col, row, eventKind, mods = 0) {
+        if (this._disposed) {
+            return new Uint8Array(0);
+        }
+        const outLen = this._exports.term_encode_mouse(
+            this._handle,
+            button >>> 0,
+            col >>> 0,
+            row >>> 0,
+            eventKind >>> 0,
+            mods >>> 0,
+        );
+        return this._readAndFreeOut(outLen);
+    }
+
     takeReplies() {
         if (this._disposed) {
             return new Uint8Array(0);

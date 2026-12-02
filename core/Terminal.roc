@@ -313,18 +313,26 @@ insert_chars_in_row = |self, count| {
 	r_idx = self.cursor.row
 	c_idx = self.cursor.col
 	row = self.grid.get(r_idx.to_u64()) ?? Row.blank(self.cols)
+	cleaned = clear_wide_overlap(row.cells, c_idx, self.style.bg)
 	var $next = List.with_capacity(self.cols.to_u64())
 	var $c = 0.U32
 	while $c < self.cols {
 		cell = if $c < c_idx {
-			row.cells.get($c.to_u64()) ?? Cell.blank()
+			cleaned.get($c.to_u64()) ?? Cell.blank()
 		} else if $c < c_idx + n {
 			Cell.blank_with_bg(self.style.bg)
 		} else {
-			row.cells.get(($c - n).to_u64()) ?? Cell.blank()
+			cleaned.get(($c - n).to_u64()) ?? Cell.blank()
 		}
 		$next = $next.append(cell)
 		$c = $c + 1
+	}
+	if self.cols > 0 {
+		last_c = self.cols - 1
+		last_cell = $next.get(last_c.to_u64()) ?? Cell.blank()
+		if last_cell.width == 2 {
+			$next = $next.set(last_c.to_u64(), Cell.blank_with_bg(self.style.bg)) ?? $next
+		}
 	}
 	next_grid = self.grid.set(r_idx.to_u64(), Row.{ cells: $next, wrapped: False, dirty: True }) ?? self.grid
 	{ ..self, grid: next_grid, cursor: { ..self.cursor, pending_wrap: False } }
@@ -336,13 +344,16 @@ delete_chars_in_row = |self, count| {
 	r_idx = self.cursor.row
 	c_idx = self.cursor.col
 	row = self.grid.get(r_idx.to_u64()) ?? Row.blank(self.cols)
+	c1 = clear_wide_overlap(row.cells, c_idx, self.style.bg)
+	end_idx = if (c_idx + n < self.cols) c_idx + n else self.cols - 1
+	cleaned = clear_wide_overlap(c1, end_idx, self.style.bg)
 	var $next = List.with_capacity(self.cols.to_u64())
 	var $c = 0.U32
 	while $c < self.cols {
 		cell = if $c < c_idx {
-			row.cells.get($c.to_u64()) ?? Cell.blank()
+			cleaned.get($c.to_u64()) ?? Cell.blank()
 		} else if $c + n < self.cols {
-			row.cells.get(($c + n).to_u64()) ?? Cell.blank()
+			cleaned.get(($c + n).to_u64()) ?? Cell.blank()
 		} else {
 			Cell.blank_with_bg(self.style.bg)
 		}
@@ -425,7 +436,8 @@ erase_display = |self, mode| {
 
 print_cp : Terminal, U32 -> Terminal
 print_cp = |self, raw_cp| {
-	cp = if (self.modes.dec_line_drawing) map_dec_graphics(raw_cp) else raw_cp
+	use_dec = if (self.modes.shift_out) self.modes.g1_line_drawing else self.modes.g0_line_drawing
+	cp = if (use_dec) map_dec_graphics(raw_cp) else raw_cp
 	w = char_width(cp)
 	if w == 0 {
 		self
@@ -489,6 +501,8 @@ enter_alt_screen = |self, save_cursor| {
 		{
 			..t_saved,
 			saved_normal_grid: self.grid,
+			saved_normal_cols: self.cols,
+			saved_normal_rows: self.rows,
 			grid: alt_grid,
 			cursor: Cursor.origin(),
 			scroll_top: 0,
@@ -504,19 +518,28 @@ exit_alt_screen = |self, restore_cursor| {
 	if !self.modes.alt_screen {
 		self
 	} else {
-		restored_grid = if self.saved_normal_grid.len() == self.rows.to_u64() {
+		needs_reflow = self.saved_normal_cols != self.cols or self.saved_normal_rows != self.rows
+		(next_sb, restored_grid, reflowed_cursor) = if needs_reflow {
+			ref = Reflow.reflow_normal(
+				self.scrollback,
+				self.saved_normal_grid,
+				self.cols,
+				self.rows,
+				self.scrollback_cap,
+				self.saved_normal_cursor,
+			)
+			(ref.scrollback, ref.grid, ref.cursor)
+		} else {
 			var $marked = List.with_capacity(self.rows.to_u64())
 			for r in self.saved_normal_grid {
 				$marked = $marked.append({ ..r, dirty: True })
 			}
-			$marked
-		} else {
-			Reflow.resize_alt(self.saved_normal_grid, self.cols, self.rows)
+			(self.scrollback, $marked, self.saved_normal_cursor)
 		}
 		next_cur = if restore_cursor {
 			Cursor.{
-				row: clamp_u32(self.saved_normal_cursor.row, 0, self.rows - 1),
-				col: clamp_u32(self.saved_normal_cursor.col, 0, self.cols - 1),
+				row: clamp_u32(reflowed_cursor.row, 0, self.rows - 1),
+				col: clamp_u32(reflowed_cursor.col, 0, self.cols - 1),
 				pending_wrap: False,
 			}
 		} else {
@@ -529,6 +552,7 @@ exit_alt_screen = |self, restore_cursor| {
 		next_style = if (restore_cursor) self.saved_normal_style else self.style
 		{
 			..self,
+			scrollback: next_sb,
 			grid: restored_grid,
 			saved_normal_grid: [],
 			cursor: next_cur,
@@ -766,9 +790,17 @@ apply_esc : Terminal, U8, U8 -> Terminal
 apply_esc = |self, inter, final_byte| {
 	if inter == 0x28 {
 		if final_byte == 0x30 {
-			{ ..self, modes: { ..self.modes, dec_line_drawing: True } }
+			{ ..self, modes: { ..self.modes, g0_line_drawing: True } }
 		} else if final_byte == 0x42 {
-			{ ..self, modes: { ..self.modes, dec_line_drawing: False } }
+			{ ..self, modes: { ..self.modes, g0_line_drawing: False } }
+		} else {
+			self
+		}
+	} else if inter == 0x29 {
+		if final_byte == 0x30 {
+			{ ..self, modes: { ..self.modes, g1_line_drawing: True } }
+		} else if final_byte == 0x42 {
+			{ ..self, modes: { ..self.modes, g1_line_drawing: False } }
 		} else {
 			self
 		}
@@ -836,6 +868,10 @@ execute_c0 = |self, byte| {
 		next_stop = ((self.cursor.col // 8) + 1) * 8
 		clamped = if (next_stop < self.cols) next_stop else self.cols - 1
 		{ ..self, cursor: { ..self.cursor, col: clamped, pending_wrap: False } }
+	} else if byte == 14 {
+		{ ..self, modes: { ..self.modes, shift_out: True } }
+	} else if byte == 15 {
+		{ ..self, modes: { ..self.modes, shift_out: False } }
 	} else {
 		self
 	}
@@ -912,6 +948,8 @@ Terminal := {
 	grid : List(Row),
 	scrollback : List(Row),
 	saved_normal_grid : List(Row),
+	saved_normal_cols : U32,
+	saved_normal_rows : U32,
 	saved_normal_cursor : Cursor,
 	saved_normal_style : Style,
 	saved_cursor : Cursor,
@@ -939,6 +977,8 @@ Terminal := {
 			grid: List.repeat(Row.blank(cols), rows.to_u64()),
 			scrollback: [],
 			saved_normal_grid: [],
+			saved_normal_cols: cols,
+			saved_normal_rows: rows,
 			saved_normal_cursor: Cursor.origin(),
 			saved_normal_style: Style.default(),
 			saved_cursor: Cursor.origin(),
@@ -990,6 +1030,9 @@ Terminal := {
 	encode_wheel : Terminal, I32, U32, U32 -> List(U8)
 	encode_wheel = |self, delta, col, row| KeyEncoder.encode_wheel(delta, col, row, self.modes)
 
+	encode_mouse : Terminal, U8, U32, U32, U8, U8 -> List(U8)
+	encode_mouse = |self, button, col, row, event_kind, mods| KeyEncoder.encode_mouse(button, col, row, event_kind, mods, self.modes)
+
 	take_replies : Terminal -> (Terminal, List(U8))
 	take_replies = |self| ({ ..self, pending_replies: [] }, self.pending_replies)
 
@@ -1004,14 +1047,6 @@ Terminal := {
 			self
 		} else if self.modes.alt_screen {
 			next_alt = Reflow.resize_alt(self.grid, next_cols, next_rows)
-			saved_reflow = Reflow.reflow_normal(
-				self.scrollback,
-				self.saved_normal_grid,
-				next_cols,
-				next_rows,
-				self.scrollback_cap,
-				self.saved_normal_cursor,
-			)
 			clamped_row = clamp_u32(self.cursor.row, 0, next_rows - 1)
 			clamped_col = clamp_u32(self.cursor.col, 0, next_cols - 1)
 			{
@@ -1019,9 +1054,6 @@ Terminal := {
 				cols: next_cols,
 				rows: next_rows,
 				grid: next_alt,
-				scrollback: saved_reflow.scrollback,
-				saved_normal_grid: saved_reflow.grid,
-				saved_normal_cursor: saved_reflow.cursor,
 				saved_cursor: Cursor.{
 					row: clamp_u32(self.saved_cursor.row, 0, next_rows - 1),
 					col: clamp_u32(self.saved_cursor.col, 0, next_cols - 1),

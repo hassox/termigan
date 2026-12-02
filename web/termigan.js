@@ -1,4 +1,4 @@
-import { WasmTerminalEngine } from "./wasm-bridge.js";
+import { WasmTerminalEngine, encodeModifiers } from "./wasm-bridge.js";
 import { CanvasRenderer, DEFAULT_THEME } from "./canvas-renderer.js";
 import { ViewportController } from "./viewport-controller.js";
 import { InputController } from "./input-controller.js";
@@ -36,6 +36,9 @@ export async function createTermiganViewer(container, options = {}) {
     });
 
     const input = new InputController({ isMac });
+    if (typeof options.shouldHandleKey === "function") {
+        input.setKeyInterceptor(options.shouldHandleKey);
+    }
 
     const root = document.createElement("div");
     root.className = "termigan-root";
@@ -102,6 +105,7 @@ export async function createTermiganViewer(container, options = {}) {
     let currentRows = initialRows;
     let lastFrame = null;
     let draggingScrollbar = false;
+    let mouseButtonDown = -1;
     let selecting = false;
     let selection = null;
     let lastCopiedText = "";
@@ -206,10 +210,10 @@ export async function createTermiganViewer(container, options = {}) {
             return { width: rect.width, height: rect.height };
         }
         const parentRect = container.getBoundingClientRect();
-        return {
-            width: Math.max(1, parentRect.width || 640),
-            height: Math.max(1, parentRect.height || 360),
-        };
+        if (parentRect.width > 0 && parentRect.height > 0) {
+            return { width: parentRect.width, height: parentRect.height };
+        }
+        return null;
     }
 
     function syncLayout() {
@@ -217,6 +221,9 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         const box = measureBox();
+        if (!box) {
+            return;
+        }
         const layout = viewport.computeLayout(box.width, box.height, renderer.baseMetrics);
         const fontChanged = renderer.setFontSize(layout.fontSize);
         const gridChanged = layout.cols !== currentCols || layout.rows !== currentRows;
@@ -336,11 +343,11 @@ export async function createTermiganViewer(container, options = {}) {
         if (disposed) {
             return;
         }
+        const text = textarea.value;
+        textarea.value = "";
         if (!input.shouldEmitTextareaInput(Boolean(event.isComposing))) {
             return;
         }
-        const text = textarea.value;
-        textarea.value = "";
         if (!text) {
             return;
         }
@@ -462,13 +469,22 @@ export async function createTermiganViewer(container, options = {}) {
         renderer.repaintCached();
     }
 
+    function mouseEventMods(event) {
+        return encodeModifiers({
+            shift: event.shiftKey,
+            alt: event.altKey,
+            ctrl: event.ctrlKey,
+            meta: event.metaKey,
+        });
+    }
+
     function onMouseDown(event) {
-        if (disposed || event.button !== 0) {
+        if (disposed) {
             return;
         }
         event.preventDefault();
         textarea.focus({ preventScroll: true });
-        if (renderer.isInScrollbar(event.clientX, event.clientY)) {
+        if (event.button === 0 && renderer.isInScrollbar(event.clientX, event.clientY)) {
             draggingScrollbar = true;
             const offset = renderer.clientYToScrollOffset(event.clientY);
             if (viewport.setScrollOffset(offset)) {
@@ -477,6 +493,18 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         const cell = renderer.clientToCell(event.clientX, event.clientY);
+        if (lastFrame && lastFrame.mouseActive && !event.shiftKey) {
+            const btn = event.button === 0 ? 0 : event.button === 1 ? 1 : 2;
+            mouseButtonDown = btn;
+            const bytes = engine.encodeMouse(btn, cell.col, cell.row, 0, mouseEventMods(event));
+            if (bytes.byteLength > 0) {
+                emit("input", bytes);
+            }
+            return;
+        }
+        if (event.button !== 0) {
+            return;
+        }
         const absRow = absRowFromVisible(cell.row);
         if (event.detail === 2) {
             selectWordAt(absRow, cell.col);
@@ -519,6 +547,14 @@ export async function createTermiganViewer(container, options = {}) {
             }
             return;
         }
+        if (mouseButtonDown >= 0 && lastFrame && lastFrame.mouseActive && !event.shiftKey) {
+            const cell = renderer.clientToCell(event.clientX, event.clientY);
+            const bytes = engine.encodeMouse(mouseButtonDown, cell.col, cell.row, 2, mouseEventMods(event));
+            if (bytes.byteLength > 0) {
+                emit("input", bytes);
+            }
+            return;
+        }
         if (selecting && selection) {
             const cell = renderer.clientToCell(event.clientX, event.clientY);
             const absRow = absRowFromVisible(cell.row);
@@ -532,9 +568,21 @@ export async function createTermiganViewer(container, options = {}) {
         }
     }
 
-    function onWindowMouseUp() {
+    function onWindowMouseUp(event) {
         if (draggingScrollbar) {
             draggingScrollbar = false;
+        }
+        if (mouseButtonDown >= 0) {
+            const btn = mouseButtonDown;
+            mouseButtonDown = -1;
+            if (lastFrame && lastFrame.mouseActive && !disposed) {
+                const cell = renderer.clientToCell(event.clientX, event.clientY);
+                const bytes = engine.encodeMouse(btn, cell.col, cell.row, 1, mouseEventMods(event));
+                if (bytes.byteLength > 0) {
+                    emit("input", bytes);
+                }
+            }
+            return;
         }
         if (selecting) {
             selecting = false;
@@ -686,6 +734,9 @@ export async function createTermiganViewer(container, options = {}) {
         },
         proposeFitSize() {
             const box = measureBox();
+            if (!box) {
+                return { cols: currentCols, rows: currentRows };
+            }
             return viewport.proposeFitSize(box.width, box.height, renderer.baseMetrics);
         },
         focus() {
@@ -775,9 +826,11 @@ export class TermiganViewerElement extends HTMLElement {
         super();
         this._viewer = null;
         this._readyPromise = null;
+        this._disconnected = false;
     }
 
     connectedCallback() {
+        this._disconnected = false;
         if (!this._readyPromise) {
             this.style.display = this.style.display || "block";
             this.style.overflow = "hidden";
@@ -786,6 +839,10 @@ export class TermiganViewerElement extends HTMLElement {
             const rows = Number(this.getAttribute("rows")) || 24;
             const fontSize = Number(this.getAttribute("font-size")) || 13;
             this._readyPromise = createTermiganViewer(this, { wasmUrl, cols, rows, fontSize }).then((v) => {
+                if (this._disconnected) {
+                    v.dispose();
+                    return null;
+                }
                 this._viewer = v;
                 return v;
             });
@@ -793,11 +850,12 @@ export class TermiganViewerElement extends HTMLElement {
     }
 
     disconnectedCallback() {
+        this._disconnected = true;
         if (this._viewer) {
             this._viewer.dispose();
             this._viewer = null;
-            this._readyPromise = null;
         }
+        this._readyPromise = null;
     }
 
     ready() {

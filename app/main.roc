@@ -1,6 +1,7 @@
 app [
 	create,
 	encode_key,
+	encode_mouse,
 	encode_paste,
 	encode_wheel,
 	get_text,
@@ -43,6 +44,9 @@ encode_paste = |t, bytes| (t, t.encode_paste(bytes))
 
 encode_wheel : Terminal, I32, U32, U32 -> (Terminal, List(U8))
 encode_wheel = |t, delta, col, row| (t, t.encode_wheel(delta, col, row))
+
+encode_mouse : Terminal, U8, U32, U32, U8, U8 -> (Terminal, List(U8))
+encode_mouse = |t, button, col, row, event_kind, mods| (t, t.encode_mouse(button, col, row, event_kind, mods))
 
 take_replies : Terminal -> (Terminal, List(U8))
 take_replies = |t| t.take_replies()

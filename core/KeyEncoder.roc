@@ -58,7 +58,7 @@ ctrl_byte = |b| {
 		Ok(b - 96)
 	} else if b >= 65 and b <= 90 {
 		Ok(b - 64)
-	} else if b == 32 or b == 64 or b == 50 {
+	} else if b == 32 or b == 64 or b == 50 or b == 96 {
 		Ok(0)
 	} else if b == 91 or b == 51 {
 		Ok(27)
@@ -74,6 +74,20 @@ ctrl_byte = |b| {
 		Ok(127)
 	} else {
 		Err(NotCtrl)
+	}
+}
+
+is_single_multibyte_utf8 : List(U8) -> Bool
+is_single_multibyte_utf8 = |bytes| {
+	first = bytes.get(0) ?? 0
+	if first >= 0xc2 and first <= 0xdf {
+		bytes.len() == 2
+	} else if first >= 0xe0 and first <= 0xef {
+		bytes.len() == 3
+	} else if first >= 0xf0 and first <= 0xf4 {
+		bytes.len() == 4
+	} else {
+		False
 	}
 }
 
@@ -140,11 +154,42 @@ KeyEncoder :: [].{
 					} else {
 						with_alt(alt, bytes)
 					}
-				} else if bytes.len() > 1 and !ctrl {
+				} else if is_single_multibyte_utf8(bytes) and !ctrl {
 					with_alt(alt, bytes)
 				} else {
 					[]
 				}
+			}
+		}
+	}
+
+	encode_mouse : U8, U32, U32, U8, U8, Modes -> List(U8)
+	encode_mouse = |button, col, row, event_kind, mods, modes| {
+		if modes.mouse_mode == 0 {
+			[]
+		} else if event_kind == 2 and modes.mouse_mode < 1002 {
+			[]
+		} else {
+			mod_bits = (if (has_shift(mods)) 4.U32 else 0.U32)
+				+ (if (has_alt(mods)) 8.U32 else 0.U32)
+				+ (if (has_ctrl(mods)) 16.U32 else 0.U32)
+			motion_bit = if (event_kind == 2) 32.U32 else 0.U32
+			base_btn = if (event_kind == 1 and !modes.sgr_mouse) 3.U32 else button.to_u32()
+			cb_val = base_btn + mod_bits + motion_bit
+			if modes.sgr_mouse {
+				final_ch = if (event_kind == 1) 0x6d.U8 else 0x4d.U8
+				[0x1b, 0x5b, 0x3c]
+					.concat(u32_to_ascii(cb_val))
+					.append(0x3b)
+					.concat(u32_to_ascii(col + 1))
+					.append(0x3b)
+					.concat(u32_to_ascii(row + 1))
+					.append(final_ch)
+			} else {
+				cb = (cb_val + 32).to_u8_wrap()
+				cx = (if (col + 33 > 255) 255 else col + 33).to_u8_wrap()
+				cy = (if (row + 33 > 255) 255 else row + 33).to_u8_wrap()
+				[0x1b, 0x5b, 0x4d, cb, cx, cy]
 			}
 		}
 	}

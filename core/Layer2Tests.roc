@@ -154,3 +154,51 @@ expect {
 	t2 = t1.write("\u(001b)[?1049h".to_utf8()).resize(6, 3).write("\u(001b)[?1049l".to_utf8())
 	t2.cols == 6 and t2.rows == 3 and row_text(t2, 0) == "norm1" and row_text(t2, 1) == "norm2"
 }
+
+expect {
+	t0 = Terminal.init(10, 3, 5)
+		.write("L1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6\r\nL7\r\nL8".to_utf8())
+	sb_before = t0.scrollback.len()
+	t_alt = t0.write("\u(001b)[?1049hALT".to_utf8()).resize(5, 2)
+	sb_during = t_alt.scrollback.len()
+	t_back = t_alt.write("\u(001b)[?1049l".to_utf8())
+	sb_before == 5 and sb_during == 5 and t_back.modes.alt_screen == False and t_back.cols == 5 and t_back.rows == 2
+}
+
+expect {
+	t = Terminal.init(10, 4, 50)
+		.write("\u(001b)[3".to_utf8())
+		.write("1mR\u(001b)]2;sp".to_utf8())
+		.write("lit\u(0007)\u(001b)]8;;https://ex\u(0007)H\u(001b)]8;;\u(0007)".to_utf8())
+	t.cell_at(0, 0).cp == 82 and
+		t.cell_at(0, 0).fg == Color.Indexed(1) and
+			t.cell_at(0, 1).cp == 72 and
+				t.title == "split"
+}
+
+expect {
+	t0 = Terminal.init(10, 4, 50).write("\u(001b)[c".to_utf8())
+	(_, replies) = t0.take_replies()
+	replies == "\u(001b)[?62;22c".to_utf8()
+}
+
+expect {
+	t = Terminal.init(10, 4, 50)
+		.write("\u(001b))0\u(000e)q\u(000f)q".to_utf8())
+	t.cell_at(0, 0).cp == 0x2500 and t.cell_at(0, 1).cp == 113
+}
+
+expect {
+	t = Terminal.init(10, 4, 50)
+		.write("abc\r\n\u(001b)[?1h".to_utf8())
+		.reset()
+	row_text(t, 0) == "" and t.modes.app_cursor_keys == False and t.scrollback.len() == 0 and t.cursor.row == 0 and t.cursor.col == 0
+}
+
+expect {
+	t = Terminal.init(10, 4, 50).write("\u(001b)[?1000;1006h".to_utf8())
+	t.encode_mouse(0, 4, 2, 0, 0) == "\u(001b)[<0;5;3M".to_utf8() and
+		t.encode_mouse(0, 4, 2, 1, 0) == "\u(001b)[<0;5;3m".to_utf8() and
+			t.encode_key("ContextMenu", 2) == [] and
+				t.encode_key("`", 4) == [0]
+}

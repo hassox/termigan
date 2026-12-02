@@ -2,6 +2,7 @@ platform ""
 	requires {
 		create : U32, U32, U32 -> Terminal,
 		encode_key : Terminal, List(U8), U8 -> (Terminal, List(U8)),
+		encode_mouse : Terminal, U8, U32, U32, U8, U8 -> (Terminal, List(U8)),
 		encode_paste : Terminal, List(U8) -> (Terminal, List(U8)),
 		encode_wheel : Terminal, I32, U32, U32 -> (Terminal, List(U8)),
 		get_text : Terminal, U32, U32, U32, U32 -> (Terminal, List(U8)),
@@ -21,6 +22,7 @@ platform ""
 		"roc_create": create_host,
 		"roc_destroy": destroy_host,
 		"roc_encode_key": encode_key_host,
+		"roc_encode_mouse": encode_mouse_host,
 		"roc_encode_paste": encode_paste_host,
 		"roc_encode_wheel": encode_wheel_host,
 		"roc_free_bytes": free_bytes,
@@ -36,7 +38,7 @@ platform ""
 		inputs_dir: "targets/",
 		wasm32: {
 			inputs: ["host.o", app],
-			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_render", "term_encode_key", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
+			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
 		},
 	}
 
@@ -84,6 +86,12 @@ encode_paste_host = |st, bytes| {
 encode_wheel_host : Box(Terminal), I32, U32, U32 -> { out : List(U8), state : Box(Terminal) }
 encode_wheel_host = |st, delta, col, row| {
 	(next, out) = encode_wheel(st.unbox(), delta, col, row)
+	{ out, state: Box.box(next) }
+}
+
+encode_mouse_host : Box(Terminal), U8, U32, U32, U8, U8 -> { out : List(U8), state : Box(Terminal) }
+encode_mouse_host = |st, button, col, row, event_kind, mods| {
+	(next, out) = encode_mouse(st.unbox(), button, col, row, event_kind, mods)
 	{ out, state: Box.box(next) }
 }
 

@@ -4,7 +4,7 @@ Date: 2026-12-02
 
 ## Decision
 
-Compile the pure Roc 0.1.0 VT terminal core into a standalone `wasm32` module with a minimal C99 platform host (`platform/host.c`) that provides a free-list linear-memory allocator (`roc_alloc`, `roc_realloc`, `roc_dealloc`) and holds an opaque `Box(Terminal)` pointer across calls. Exchange byte streams and dirty-row render frames through compact binary `List(U8)` buffers allocated and freed inside Roc.
+Compile the pure Roc 0.1.0 VT terminal core into a standalone `wasm32` module with a minimal C99 platform host (`platform/host.c`) that provides a coalescing free-list linear-memory allocator (`roc_alloc`, `roc_realloc`, `roc_dealloc`) and stores opaque `Box(Terminal)` pointers inside a 64-slot handle table (returning integer handles `1..64`). Exchange byte streams and dirty-row render frames through compact binary `List(U8)` buffers allocated and freed inside Roc.
 
 ## Alternatives considered
 
@@ -17,4 +17,4 @@ Compile the pure Roc 0.1.0 VT terminal core into a standalone `wasm32` module wi
 
 ## Evidence
 
-Scratch probe compiled `core/Core.roc` + `platform/main.roc` + `platform/host.c` with `clang --target=wasm32 -Os -fno-builtin -c` and `roc build --target=wasm32 --opt=size --specialize=yes` in 139 ms, yielding a 4,088-byte zero-import WebAssembly binary that executed cleanly in Node v26.
+Scratch probe (`app3.roc` with a bump allocator) verified the Roc 0.1.0 `wasm32` `Box` + `List(U8)` ABI in 139 ms (4,088-byte zero-import binary). Production `dist/termigan.wasm` (117 KB, 0 imports) with the coalescing free-list allocator achieves 0 live bytes after `dispose()` in `tests/layer1.test.mjs` and `tests/layer2.test.mjs`.

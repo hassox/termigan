@@ -203,6 +203,7 @@ extern void roc_render(StateAndBytes *res, void *st, uint32_t offset, uint8_t fo
 extern void roc_encode_key(StateAndBytes *res, void *st, RocList *key_utf8, uint8_t mods);
 extern void roc_encode_paste(StateAndBytes *res, void *st, RocList *bytes);
 extern void roc_encode_wheel(StateAndBytes *res, void *st, int32_t delta, uint32_t col, uint32_t row);
+extern void roc_encode_mouse(StateAndBytes *res, void *st, uint8_t button, uint32_t col, uint32_t row, uint8_t event_kind, uint8_t mods);
 extern void roc_take_replies(StateAndBytes *res, void *st);
 extern void roc_get_title(StateAndBytes *res, void *st);
 extern void roc_get_text(StateAndBytes *res, void *st, uint32_t sr, uint32_t sc, uint32_t er, uint32_t ec);
@@ -371,6 +372,16 @@ uint32_t term_encode_wheel(uint32_t handle, int32_t delta, uint32_t col, uint32_
     }
     StateAndBytes res;
     roc_encode_wheel(&res, handles[handle - 1u], delta, col, row);
+    return store_result(handle, &res);
+}
+
+uint32_t term_encode_mouse(uint32_t handle, uint32_t button, uint32_t col, uint32_t row, uint32_t event_kind, uint32_t mods) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        return 0u;
+    }
+    StateAndBytes res;
+    roc_encode_mouse(&res, handles[handle - 1u], (uint8_t)button, col, row, (uint8_t)event_kind, (uint8_t)mods);
     return store_result(handle, &res);
 }
 

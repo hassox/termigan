@@ -33,9 +33,13 @@ function run() {
     assert.equal(linux.routeKeyDown(keyEvent({ key: "Dead" }), { hasSelection: false }).action, "textarea");
     assert.equal(linux.routeKeyDown(keyEvent({ key: "b", altKey: true }), { hasSelection: false }).action, "encode_key");
 
-    linux.setKeyInterceptor((ev) => (ev.ctrlKey && ev.key === "k" ? "host" : "terminal"));
+    linux.setKeyInterceptor((ev) => (ev.ctrlKey && ev.key === "k" ? "host" : ev.key === "q" ? "host" : "terminal"));
     assert.equal(linux.routeKeyDown(keyEvent({ key: "k", ctrlKey: true }), { hasSelection: false }).action, "host");
+    assert.equal(linux.routeKeyDown(keyEvent({ key: "q" }), { hasSelection: false }).action, "host");
+    assert.equal(linux.shouldEmitTextareaInput(false), false, "host-claimed printable key must suppress textarea input");
+    assert.equal(linux.shouldEmitTextareaInput(false), true, "suppression must clear after one input");
     assert.equal(linux.routeKeyDown(keyEvent({ key: "r", ctrlKey: true }), { hasSelection: false }).action, "encode_key");
+    assert.equal(linux.routeKeyDown(keyEvent({ key: "\u20ac", ctrlKey: true, altKey: true }), { hasSelection: false }).action, "textarea");
 
     linux.onCompositionStart();
     assert.equal(linux.focusState, "composing");

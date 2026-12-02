@@ -44,6 +44,7 @@ export class InputController {
         this._isMac = Boolean(isMac);
         this._focusState = "unfocused";
         this._interceptor = null;
+        this._suppressNextInput = false;
     }
 
     get focusState() {
@@ -61,6 +62,7 @@ export class InputController {
     onFocus() {
         if (this._focusState === "unfocused") {
             this._focusState = "focused";
+            this._suppressNextInput = false;
             return true;
         }
         return false;
@@ -69,6 +71,7 @@ export class InputController {
     onBlur() {
         if (this._focusState !== "unfocused") {
             this._focusState = "unfocused";
+            this._suppressNextInput = false;
             return true;
         }
         return false;
@@ -77,6 +80,7 @@ export class InputController {
     onCompositionStart() {
         if (this._focusState === "focused") {
             this._focusState = "composing";
+            this._suppressNextInput = false;
         }
     }
 
@@ -84,10 +88,15 @@ export class InputController {
         if (this._focusState === "composing") {
             this._focusState = "focused";
         }
+        this._suppressNextInput = false;
         return typeof data === "string" ? data : "";
     }
 
     shouldEmitTextareaInput(eventIsComposing) {
+        if (this._suppressNextInput) {
+            this._suppressNextInput = false;
+            return false;
+        }
         if (this._focusState !== "focused") {
             return false;
         }
@@ -98,6 +107,7 @@ export class InputController {
     }
 
     routeKeyDown(event, { hasSelection = false } = {}) {
+        this._suppressNextInput = false;
         if (this._focusState === "unfocused") {
             return { action: "ignore" };
         }
@@ -110,10 +120,16 @@ export class InputController {
             return { action: "ignore" };
         }
         if (this._interceptor && this._interceptor(event) === "host") {
+            this._suppressNextInput = true;
             return { action: "host" };
         }
         if (MODIFIER_KEYS.has(event.key)) {
             return { action: "ignore" };
+        }
+
+        const isAltGraph = typeof event.getModifierState === "function" && event.getModifierState("AltGraph");
+        if (isAltGraph || (!this._isMac && event.ctrlKey && event.altKey && typeof event.key === "string" && event.key.length === 1 && event.key.charCodeAt(0) >= 128)) {
+            return { action: "textarea" };
         }
 
         const lower = typeof event.key === "string" ? event.key.toLowerCase() : "";
