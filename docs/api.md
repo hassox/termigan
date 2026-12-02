@@ -1,0 +1,271 @@
+# Termigan API reference
+
+The browser API is exported from [web/termigan.js](../web/termigan.js). That module exports `createTermiganViewer` and `TermiganViewerElement` and registers the `<termigan-viewer>` custom element when `customElements` is available.
+
+## createTermiganViewer(container, options)
+
+```js
+const viewer = await createTermiganViewer(container, options);
+```
+
+Creates one terminal viewer instance inside `container`, instantiates one WebAssembly terminal engine, and returns a `Promise` that resolves to a viewer object.
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `container` | `HTMLElement` | Yes | DOM element into which Termigan appends `div.termigan-root`. |
+| `options` | `object` | No | Optional configuration object. Defaults to `{}`. |
+
+### Options
+
+| Option | Type | Default | Behavior |
+|---|---|---|---|
+| `wasmUrl` | `string`, `WebAssembly.Module`, `Uint8Array`, or `ArrayBuffer` | `"../dist/termigan.wasm"` | WebAssembly binary source passed to `WasmTerminalEngine.create`. URL strings are fetched, compiled once, and cached in memory. |
+| `cols` | `number` | `80` | Initial remote column count. Falsy values resolve to `80`. Truncated to integer and clamped to at least `1`. |
+| `rows` | `number` | `24` | Initial remote row count. Falsy values resolve to `24`. Truncated to integer and clamped to at least `2`. |
+| `scrollbackCap` | `number` | `10000` | Maximum lines retained in normal-screen scrollback. Uses nullish coalescing so `0` disables scrollback retention. |
+| `fontSize` | `number` | `13` | Base font size in CSS pixels. Falsy values resolve to `13`. |
+| `minFontSize` | `number` | `6` | Minimum font size in CSS pixels when scaled down in `"mirror"` mode. Falsy values resolve to `6`. |
+| `fontFamily` | `string` | `"'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"` | CSS font family string used to measure cells and paint text. |
+| `theme` | `object` | `DEFAULT_THEME` | Partial or full color override object merged onto `DEFAULT_THEME`. |
+| `isMac` | `boolean` | Auto-detected | Controls macOS copy and paste shortcut routes. When omitted, checks `navigator.userAgentData.platform` or `navigator.platform` against `/mac\|iphone\|ipad\|ipod/i`. |
+| `shouldHandleKey` | `function` | `undefined` | Initial key interceptor callback taking a `KeyboardEvent`. Installed when `typeof options.shouldHandleKey === "function"`. |
+
+### options.theme
+
+`DEFAULT_THEME` in [web/canvas-renderer.js](../web/canvas-renderer.js) defines these properties. Any omitted property falls back to its default.
+
+| Property | Type | Default |
+|---|---|---|
+| `background` | `string` | `"#0f1117"` |
+| `foreground` | `string` | `"#e6edf3"` |
+| `cursor` | `string` | `"#58a6ff"` |
+| `cursorAccent` | `string` | `"#0f1117"` |
+| `selection` | `string` | `"rgba(88, 166, 255, 0.32)"` |
+| `scrollbarTrack` | `string` | `"rgba(255, 255, 255, 0.06)"` |
+| `scrollbarThumb` | `string` | `"rgba(255, 255, 255, 0.28)"` |
+| `palette` | `string[]` | 16 ANSI colors from index `0` to `15`: `["#1f242c", "#f85149", "#3fb950", "#d29922", "#58a6ff", "#bc8cff", "#39c5cf", "#b1bac4", "#6e7681", "#ff7b72", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc"]` |
+
+## Viewer properties
+
+| Property | Type | Description |
+|---|---|---|
+| `element` | `HTMLDivElement` | Root `div.termigan-root` element created inside `container`. Contains the `<canvas>` and hidden `<textarea class="termigan-input">`. |
+
+## Control methods
+
+### write(bytes)
+
+Writes VT output into the WebAssembly engine and drains any replies queued by device queries. When replies exist, it emits `"input"` synchronously before it schedules a frame render on the next animation frame.
+
+- **Parameters.** `bytes` accepts a UTF-8 `string`, `Uint8Array`, `ArrayBuffer`, or array-like byte sequence accepted by `new Uint8Array(bytes)`.
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### reset()
+
+Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `scrollbackCap`. Clears any active selection, sets `scrollbackLen` and `scrollOffset` to `0`, and schedules a full frame render.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### dispose()
+
+Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, disconnects `ResizeObserver`, removes DOM and `window` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
+
+- **Returns.** `undefined`.
+
+### setRemoteSize(cols, rows)
+
+Updates the remote session size used in `"mirror"` mode. `cols` is truncated to an integer and clamped to at least `1`. `rows` is truncated to an integer and clamped to at least `2`.
+
+If the remote dimensions changed, Termigan recomputes layout, resizes the engine grid if needed, and schedules a render. `setRemoteSize` never emits `"resize"`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setSizeMode(mode)
+
+Switches between `"mirror"` and `"fit"` size modes.
+
+- In `"mirror"` mode, the terminal grid stays at the dimensions set by `cols`, `rows`, and `setRemoteSize`. Font size scales down toward `minFontSize` and canvas CSS dimensions scale down so the viewer fits the container with zero outer scrollbars. `"resize"` is never emitted.
+- In `"fit"` mode, Termigan computes the columns and rows that fit inside the container at `fontSize` and sets canvas CSS scale to `1`. It resizes the terminal grid and emits `"resize"` when those grid dimensions change.
+
+Throws an `Error` with message `Invalid size mode: <mode>` if `mode` is neither `"mirror"` nor `"fit"`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### proposeFitSize()
+
+Measures the viewer container box. When `expanded` is `true`, it measures `window.innerWidth` and `window.innerHeight` instead. It returns the grid size that fits at `fontSize` without changing viewer state.
+
+- **Returns.** `{ cols: number, rows: number }`. Falls back to `{ cols, rows }` of the current grid if the measured box has zero width or zero height.
+
+### setExpanded(expanded)
+
+Promotes the viewer into a full-window overlay or restores it inline. When `expanded` is `true`, Termigan sets `popover="manual"`, calls `showPopover()` when supported, and sets fixed `100vw` by `100vh` styles with `z-index: 2147483647`. When `expanded` is `false`, Termigan calls `hidePopover()`, removes the `popover` attribute, and restores `100%` relative sizing.
+
+Focus on the hidden `<textarea>` stays intact across the transition. Layout and frame flush run synchronously before `"expanded"` listeners run. Expand and restore operations never reset the engine, drop bytes, or reconnect transports.
+
+- **Parameters.** `expanded` is coerced with `Boolean(expanded)`. If the value equals the current expanded state, the call returns without invoking `onExpandedChange`.
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### scrollToBottom()
+
+Sets `scrollOffset` to `0` and schedules a full render if `scrollOffset` changed.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### focus()
+
+Focuses the hidden `<textarea>` with `{ preventScroll: true }`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### blur()
+
+Blurs the hidden `<textarea>`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setKeyInterceptor(fn)
+
+Replaces or clears the host key interceptor callback installed by `options.shouldHandleKey`.
+
+- **Parameters.** Pass a callback that takes a `KeyboardEvent` and returns a string to intercept keys. Pass `null` or any non-function to clear the interceptor.
+- **Returns.** `undefined`.
+
+When the viewer has focus and is not inside an IME composition sequence, Termigan calls the interceptor on each `keydown` event. That call runs before modifier filters, copy or paste shortcuts, and VT key encoding. If the interceptor returns `"host"`, Termigan leaves `event.preventDefault()` uncalled, suppresses the next `input` event on the hidden `<textarea>`, and emits no `"input"` bytes. Any other return value lets Termigan process the key.
+
+### sendKey(keySpec)
+
+Encodes `keySpec` with the terminal's current modes and emits `"input"` with the resulting `Uint8Array` if at least one byte was produced. `sendKey` works whether or not the viewer has focus.
+
+- **Parameters.** `keySpec` is an object with these properties:
+
+| Property | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `key` | `string` | Yes | `""` | Named VT key or single UTF-8 character. |
+| `ctrl` | `boolean` | No | `false` | Sets the `ctrl` modifier bit, `4`. |
+| `alt` | `boolean` | No | `false` | Sets the `alt` modifier bit, `2`. |
+| `shift` | `boolean` | No | `false` | Sets the `shift` modifier bit, `1`. |
+| `meta` | `boolean` | No | `false` | Sets the `meta` modifier bit, `8`. |
+
+`core/KeyEncoder.roc` accepts these `key` values:
+
+- **Named VT keys.** `"Enter"`, `"Tab"`, `"Escape"`, `"Backspace"`, `"ArrowUp"`, `"ArrowDown"`, `"ArrowLeft"`, `"ArrowRight"`, `"Home"`, `"End"`, `"Insert"`, `"Delete"`, `"PageUp"`, `"PageDown"`, and `"F1"` through `"F12"`.
+- **Single ASCII byte.** Any 1-byte UTF-8 character including `" "`. When `ctrl` is `true`, it maps ASCII letters `a` through `z`, `A` through `Z`, and control characters `" "`, `"@"`, `"2"`, ``"`"``, `"["`, `"3"`, `"\\"`, `"4"`, `"]"`, `"5"`, `"^"`, `"6"`, `"_"`, `"/"`, `"7"`, and `"8"`.
+- **Single multibyte UTF-8 character.** Any single 2-byte, 3-byte, or 4-byte UTF-8 character when `ctrl` is `false`.
+
+Other strings, such as empty strings and unrecognized key names, encode to `Uint8Array(0)` and do not emit `"input"`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### getSelectedText()
+
+Extracts the active mouse selection from the WebAssembly engine. It joins soft-wrapped rows without newlines and trims spaces at the ends of unwrapped rows.
+
+- **Returns.** `string`. Returns `""` when no selection is active.
+
+### getLastCopiedText()
+
+Returns the text most recently copied by `Ctrl+Shift+C`, `Cmd+C`, `Ctrl+C` over an active selection, or a browser `copy` event on the viewer.
+
+- **Returns.** `string`. Returns `""` before any copy occurs.
+
+### getState()
+
+Returns a snapshot object with the viewer's current dimensions, mode, scroll state, font size, screen buffer, and focus state.
+
+| Field | Type | Description |
+|---|---|---|
+| `cols` | `number` | Current terminal grid width in columns. |
+| `rows` | `number` | Current terminal grid height in rows. |
+| `sizeMode` | `"mirror"` or `"fit"` | Active viewport size mode. |
+| `expanded` | `boolean` | Whether the full-window popover overlay is active. |
+| `scrollOffset` | `number` | Lines scrolled up from the live bottom. Zero when at the bottom. |
+| `scrollbackLen` | `number` | Current number of lines stored in the normal scrollback buffer. |
+| `fontSize` | `number` | Active rendered font size in CSS pixels. |
+| `altScreen` | `boolean` | Whether the alternate screen buffer is active. |
+| `focused` | `boolean` | Whether the viewer's hidden `<textarea>` has focus, which includes active IME composition. |
+
+## Event subscriptions
+
+Every event method adds `fn` to an internal `Set`. Each method returns an unsubscribe function that removes `fn` from that set and returns a `boolean`.
+
+### onInput(fn)
+
+Registers `fn(bytes)` to receive `Uint8Array` payloads intended for the remote terminal backend. Termigan emits `"input"` from these sources:
+
+- Encoded keys and typed characters from the focused `<textarea>`.
+- Committed IME composition text from `compositionend`.
+- Pasted text normalized to `\r` line endings and wrapped in `\x1b[200~` and `\x1b[201~` when bracketed paste mode is active.
+- Mouse button and motion sequences when DEC mouse mode is active and `Shift` is not held.
+- Wheel scroll sequences when mouse mode or alternate-screen arrow fallback is active.
+- Calls to `sendKey(keySpec)`.
+- Device replies drained synchronously when `write(bytes)` runs. Possible sequences are `CSI ? 62 ; 22 c`, `CSI > 0 ; 10 ; 1 c`, `CSI 0 n`, and `CSI row ; col R`.
+
+- **Returns.** Unsubscribe function.
+
+### onFocus(fn)
+
+Registers `fn()` to run when the hidden `<textarea>` gains focus from the unfocused state.
+
+- **Returns.** Unsubscribe function.
+
+### onBlur(fn)
+
+Registers `fn()` to run when the hidden `<textarea>` loses focus while focused or in IME composition.
+
+- **Returns.** Unsubscribe function.
+
+### onResize(fn)
+
+Registers `fn(cols, rows)` to run when `"fit"` mode computes new grid dimensions. Never fires while `sizeMode` is `"mirror"`.
+
+- **Returns.** Unsubscribe function.
+
+### onExpandedChange(fn)
+
+Registers `fn(expanded)` to run when `setExpanded(expanded)` changes the expanded state. Receives the new `boolean` value.
+
+- **Returns.** Unsubscribe function.
+
+### onTitleChange(fn)
+
+Registers `fn(title)` to run at frame flush when an OSC `0` or OSC `2` sequence changes the terminal title sequence counter. Receives the UTF-8 title `string`.
+
+- **Returns.** Unsubscribe function.
+
+## Custom element `<termigan-viewer>`
+
+`TermiganViewerElement` extends `HTMLElement` and is registered as `<termigan-viewer>`.
+
+### Attributes
+
+`connectedCallback()` reads these attributes once on element connection. Attribute mutations after connection are not observed.
+
+| Attribute | Option mapped | Default | Parsing |
+|---|---|---|---|
+| `wasm-url` | `wasmUrl` | `"../dist/termigan.wasm"` | Raw attribute value, or default when absent or empty. |
+| `cols` | `cols` | `80` | `Number(attr) \|\| 80` |
+| `rows` | `rows` | `24` | `Number(attr) \|\| 24` |
+| `font-size` | `fontSize` | `13` | `Number(attr) \|\| 13` |
+
+When connected, the element sets `style.display` to `"block"` if unset and sets `style.overflow` to `"hidden"`.
+
+### ready()
+
+Returns the `Promise` started by `connectedCallback()`. The promise resolves to the `TermiganViewer` object returned by `createTermiganViewer`, or `null` if the element disconnects before initialization completes. Returns `null` if called before `connectedCallback()` or after `disconnectedCallback()`.
+
+### Example
+
+```html
+<termigan-viewer id="pane" wasm-url="../dist/termigan.wasm" cols="80" rows="24" font-size="13"></termigan-viewer>
+<script type="module">
+	import "../web/termigan.js";
+
+	const el = document.getElementById("pane");
+	const viewer = await el.ready();
+	viewer.onInput((bytes) => console.log(bytes));
+	viewer.write("Ready\r\n");
+</script>
+```
