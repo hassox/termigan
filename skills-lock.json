@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "roc": {
+      "commit": "c013edf4769562644b49cf97a51298ad6bd5ad10",
+      "computedHash": "4f2f1c58d1ca7226fd66f384b7de9583560e6f05dfeaaf8eedabc2031c0a0eac",
+      "skillPath": "skills/roc/SKILL.md",
+      "source": "hassox/roc-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
