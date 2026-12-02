@@ -220,14 +220,58 @@ try {
     const splitShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(path.join(artifactDir, "termigan-split.png"), Buffer.from(splitShot.data, "base64"));
 
+    await session.cdp.eval(`document.getElementById("btn-new-tab").click()`);
+    await new Promise((r) => setTimeout(r, 350));
+    let tabCount = await session.cdp.eval(`window.__hostTabs.length`);
+    assert.equal(tabCount, 2, "clicking + should create a second tab");
+
+    await typeString(session.cdp, "echo TAB2_TOP_OK\n");
+    await waitForPaneText(session.cdp, 0, "TAB2_TOP_OK");
+
+    await session.cdp.eval(`document.getElementById("btn-split-down").click()`);
+    await new Promise((r) => setTimeout(r, 350));
+    const tab2PaneCount = await session.cdp.eval(`window.__hostPanes.length`);
+    assert.equal(tab2PaneCount, 2, "Split Down should create a second stacked pane in Tab 2");
+
+    await typeString(session.cdp, "echo TAB2_BOTTOM_OK\n");
+    await waitForPaneText(session.cdp, 1, "TAB2_BOTTOM_OK");
+
+    const tab2SplitShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(artifactDir, "termigan-tab2-split.png"), Buffer.from(tab2SplitShot.data, "base64"));
+
+    await session.cdp.eval(`document.getElementById("btn-nav-back").click()`);
+    await new Promise((r) => setTimeout(r, 200));
+    const backTabId = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
+    assert.equal(backTabId, 1, "back nav button should return to Tab 1");
+
+    const tab1Preserved = await waitForPaneText(session.cdp, 0, "EXPAND_NO_RECONNECT_OK");
+    assert.ok(tab1Preserved.includes("EXPAND_NO_RECONNECT_OK"), "Tab 1 live session must survive tab switching");
+
+    await session.cdp.eval(`document.getElementById("btn-nav-fwd").click()`);
+    await new Promise((r) => setTimeout(r, 200));
+    const fwdTabId = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
+    assert.equal(fwdTabId, 2, "forward nav button should return to Tab 2");
+
+    await session.cdp.eval(`window.__hostPanes[1].closeBtn.click()`);
+    await new Promise((r) => setTimeout(r, 150));
+    const afterClosePane = await session.cdp.eval(`window.__hostPanes.length`);
+    assert.equal(afterClosePane, 1, "closing bottom split pane should leave top pane alive");
+
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "1", modifiers: 1 });
+    await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "1", modifiers: 1 });
+    await new Promise((r) => setTimeout(r, 150));
+    const alt1TabId = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
+    assert.equal(alt1TabId, 1, "Alt+1 shortcut should switch back to Tab 1");
+
     assert.equal(errors.length, 0, `page exceptions: ${errors.join("; ")}`);
 
-    console.log("Layer 5 real PTY + vim + multi-pane Chromium verification passed:", {
+    console.log("Layer 5 real PTY + vim + multi-pane + tabs/splits Chromium verification passed:", {
         vimFileSaved: fs.readFileSync(vimTestFile, "utf8").trim(),
         pane2FitCols: p2FitCols,
         screenshots: [
             path.join(artifactDir, "termigan-split.png"),
             path.join(artifactDir, "termigan-expanded.png"),
+            path.join(artifactDir, "termigan-tab2-split.png"),
         ],
     });
 } finally {

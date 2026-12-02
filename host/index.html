@@ -16,49 +16,201 @@
             flex-direction: column;
             overflow: hidden;
         }
+        #tab-strip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px 0 10px;
+            background: #0e121a;
+            border-bottom: 1px solid #252c38;
+            min-height: 38px;
+            user-select: none;
+        }
+        .nav-controls {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding-bottom: 6px;
+        }
+        #tab-list {
+            display: flex;
+            align-items: flex-end;
+            gap: 4px;
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        #tab-list::-webkit-scrollbar { display: none; }
+        .tab-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border: 1px solid transparent;
+            border-bottom: none;
+            border-radius: 7px 7px 0 0;
+            background: #141923;
+            color: #8b949e;
+            font-size: 12px;
+            cursor: pointer;
+            max-width: 220px;
+            min-width: 96px;
+            flex-shrink: 0;
+        }
+        .tab-item:hover {
+            background: #1a2130;
+            color: #c9d1d9;
+        }
+        .tab-item.active {
+            background: #121720;
+            border-color: #252c38;
+            color: #f0f6fc;
+            position: relative;
+            top: 1px;
+            padding-bottom: 7px;
+        }
+        .tab-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+        }
+        .tab-count {
+            font-size: 10px;
+            padding: 1px 5px;
+            border-radius: 999px;
+            background: #212836;
+            color: #8b949e;
+        }
+        .tab-close {
+            background: transparent;
+            border: none;
+            color: #8b949e;
+            padding: 0 3px;
+            font-size: 13px;
+            line-height: 1;
+            border-radius: 4px;
+        }
+        .tab-close:hover {
+            background: #303846;
+            color: #f0f6fc;
+        }
+        #btn-new-tab {
+            margin-bottom: 6px;
+            padding: 3px 9px;
+            font-weight: 700;
+            font-size: 14px;
+            line-height: 1.2;
+        }
         header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 8px 14px;
+            padding: 6px 12px;
             background: #121720;
             border-bottom: 1px solid #252c38;
-            font-size: 13px;
+            font-size: 12px;
+            gap: 8px;
         }
         .toolbar-group {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
         }
         button {
             background: #1d2430;
             color: #e6edf3;
             border: 1px solid #303846;
             border-radius: 5px;
-            padding: 4px 10px;
+            padding: 4px 9px;
             font-size: 12px;
             cursor: pointer;
         }
         button:hover { background: #273142; }
+        button:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
         button.active {
             background: #1f6feb;
             border-color: #388bfd;
             color: #ffffff;
         }
+        button.icon-btn {
+            padding: 3px 7px;
+            font-size: 12px;
+        }
         #workspace {
             flex: 1;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 10px;
+            position: relative;
             padding: 10px;
             min-height: 0;
+            overflow: hidden;
         }
-        #workspace.single {
-            grid-template-columns: 1fr;
+        .tab-viewport {
+            width: 100%;
+            height: 100%;
+            display: none;
+            min-width: 0;
+            min-height: 0;
+        }
+        .tab-viewport.active {
+            display: flex;
+        }
+        .split-container {
+            display: flex;
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            min-width: 0;
+            min-height: 0;
+        }
+        .split-container.row { flex-direction: row; }
+        .split-container.col { flex-direction: column; }
+        .split-branch {
+            display: flex;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .split-gutter {
+            flex: 0 0 8px;
+            position: relative;
+            background: transparent;
+            z-index: 2;
+        }
+        .split-gutter.row { cursor: col-resize; }
+        .split-gutter.col { cursor: row-resize; }
+        .split-gutter::after {
+            content: "";
+            position: absolute;
+            border-radius: 2px;
+            background: #252c38;
+            transition: background 120ms ease;
+        }
+        .split-gutter.row::after {
+            top: 8px;
+            bottom: 8px;
+            left: 3px;
+            width: 2px;
+        }
+        .split-gutter.col::after {
+            left: 8px;
+            right: 8px;
+            top: 3px;
+            height: 2px;
+        }
+        .split-gutter:hover::after,
+        .split-gutter.dragging::after {
+            background: #58a6ff;
         }
         .pane-card {
             display: flex;
             flex-direction: column;
+            flex: 1;
+            width: 100%;
+            height: 100%;
             background: #0f1117;
             border: 1px solid #2a313c;
             border-radius: 8px;
@@ -74,17 +226,22 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 5px 10px;
+            padding: 4px 8px;
             background: #151a24;
             border-bottom: 1px solid #242b36;
             font-size: 12px;
-            gap: 8px;
+            gap: 6px;
         }
         .pane-title {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
             color: #c9d1d9;
+            min-width: 0;
+        }
+        .pane-bar button {
+            padding: 2px 7px;
+            font-size: 11px;
         }
         .pane-slot {
             flex: 1;
@@ -95,9 +252,10 @@
         .leader-pill {
             font-size: 11px;
             color: #8b949e;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 4px;
             background: #1a202c;
+            white-space: nowrap;
         }
         .leader-pill.armed {
             background: #9e6a03;
@@ -148,12 +306,20 @@
     </style>
 </head>
 <body>
+    <nav id="tab-strip">
+        <div class="nav-controls">
+            <button id="btn-nav-back" class="icon-btn" title="Previous visited tab (Alt+[)">&larr;</button>
+            <button id="btn-nav-fwd" class="icon-btn" title="Next visited tab (Alt+])">&rarr;</button>
+        </div>
+        <div id="tab-list"></div>
+        <button id="btn-new-tab" title="New tab (Alt+T)">+</button>
+    </nav>
     <header>
         <div class="toolbar-group">
             <strong>Termigan</strong>
-            <button id="layout-single">Single</button>
-            <button id="layout-split" class="active">Split (2 PTYs)</button>
-            <span id="leader-status" class="leader-pill">Leader: Ctrl+` then w/e</span>
+            <button id="btn-split-right" title="Split active pane right">Split Right</button>
+            <button id="btn-split-down" title="Split active pane down">Split Down</button>
+            <span id="leader-status" class="leader-pill">Alt+1..9 tabs | Ctrl+` then w/e/v/h/t</span>
         </div>
         <div class="toolbar-group">
             <button id="btn-esc">Esc</button>
@@ -180,21 +346,85 @@
         import { createTermiganViewer } from "../web/termigan.js";
 
         const workspace = document.getElementById("workspace");
+        const tabListEl = document.getElementById("tab-list");
+        const navBackBtn = document.getElementById("btn-nav-back");
+        const navFwdBtn = document.getElementById("btn-nav-fwd");
+        const newTabBtn = document.getElementById("btn-new-tab");
+        const splitRightBtn = document.getElementById("btn-split-right");
+        const splitDownBtn = document.getElementById("btn-split-down");
         const leaderPill = document.getElementById("leader-status");
         const overlayControls = document.getElementById("overlay-controls");
         const overlayLabel = document.getElementById("overlay-label");
         const overlayMirrorBtn = document.getElementById("overlay-mirror");
         const overlayFitBtn = document.getElementById("overlay-fit");
         const overlayRestoreBtn = document.getElementById("overlay-restore");
-        const panes = [];
+
+        const tabs = [];
+        const allPanes = [];
+        const navHistory = [];
+        let navIndex = -1;
+        let activeTab = null;
         let activePane = null;
         let expandedPane = null;
         let leaderArmed = false;
+        let nextTabId = 1;
+        let nextPaneNum = 1;
 
         function setLeader(armed) {
             leaderArmed = armed;
             leaderPill.classList.toggle("armed", armed);
-            leaderPill.textContent = armed ? "Leader armed: press w (Ctrl+W) or e (Expand)" : "Leader: Ctrl+` then w/e";
+            leaderPill.textContent = armed
+                ? "Leader: w (Ctrl+W), e (Expand), v (Split Right), h (Split Down), t (New Tab)"
+                : "Alt+1..9 tabs | Ctrl+` then w/e/v/h/t";
+        }
+
+        function syncHostGlobals() {
+            window.__hostTabs = tabs;
+            window.__hostPanes = activeTab ? activeTab.panes : [];
+            window.__hostAllPanes = allPanes;
+            window.__hostApi = {
+                createTab,
+                selectTab,
+                closeTab,
+                splitPane,
+                closePane,
+                getActiveTab: () => activeTab,
+                getActivePane: () => activePane,
+            };
+        }
+
+        function updateNavButtons() {
+            navBackBtn.disabled = navIndex <= 0;
+            navFwdBtn.disabled = navIndex < 0 || navIndex >= navHistory.length - 1;
+        }
+
+        function recordNav(tabId) {
+            if (navIndex >= 0 && navHistory[navIndex] === tabId) {
+                updateNavButtons();
+                return;
+            }
+            navHistory.splice(navIndex + 1);
+            navHistory.push(tabId);
+            navIndex = navHistory.length - 1;
+            updateNavButtons();
+        }
+
+        function pruneNavHistory(removedId) {
+            const cleaned = [];
+            for (const id of navHistory) {
+                if (id !== removedId && cleaned[cleaned.length - 1] !== id) {
+                    cleaned.push(id);
+                }
+            }
+            navHistory.length = 0;
+            navHistory.push(...cleaned);
+            if (activeTab) {
+                const idx = navHistory.lastIndexOf(activeTab.id);
+                navIndex = idx >= 0 ? idx : navHistory.length - 1;
+            } else {
+                navIndex = -1;
+            }
+            updateNavButtons();
         }
 
         function syncModeButtons(pane) {
@@ -228,7 +458,126 @@
             }
         }
 
-        async function mountPane(label, initCols, initRows) {
+        function renderTabBar() {
+            tabListEl.textContent = "";
+            for (let i = 0; i < tabs.length; i++) {
+                const tab = tabs[i];
+                const item = document.createElement("div");
+                item.className = "tab-item" + (tab === activeTab ? " active" : "");
+                item.dataset.tabId = String(tab.id);
+
+                const label = document.createElement("span");
+                label.className = "tab-label";
+                const focusedTitle = tab.lastActivePane && tab.lastActivePane.customTitle;
+                label.textContent = focusedTitle ? `${tab.name} - ${focusedTitle}` : tab.name;
+
+                item.appendChild(label);
+
+                if (tab.panes.length > 1) {
+                    const badge = document.createElement("span");
+                    badge.className = "tab-count";
+                    badge.textContent = String(tab.panes.length);
+                    item.appendChild(badge);
+                }
+
+                if (tabs.length > 1) {
+                    const closeBtn = document.createElement("button");
+                    closeBtn.className = "tab-close";
+                    closeBtn.textContent = "x";
+                    closeBtn.title = "Close tab";
+                    closeBtn.addEventListener("mousedown", (ev) => ev.stopPropagation());
+                    closeBtn.addEventListener("click", (ev) => {
+                        ev.stopPropagation();
+                        closeTab(tab);
+                    });
+                    item.appendChild(closeBtn);
+                }
+
+                item.addEventListener("click", () => selectTab(tab, true));
+                tabListEl.appendChild(item);
+            }
+            updateNavButtons();
+            syncHostGlobals();
+        }
+
+        function selectTab(tab, pushHistory = true) {
+            if (!tab || !tabs.includes(tab)) {
+                return;
+            }
+            if (expandedPane && expandedPane.tab !== tab) {
+                expandedPane.viewer.setExpanded(false);
+            }
+            activeTab = tab;
+            for (const t of tabs) {
+                t.viewportEl.classList.toggle("active", t === tab);
+            }
+            if (pushHistory) {
+                recordNav(tab.id);
+            }
+            renderTabBar();
+            const targetPane = (tab.lastActivePane && tab.panes.includes(tab.lastActivePane))
+                ? tab.lastActivePane
+                : tab.panes[0];
+            if (targetPane) {
+                activePane = targetPane;
+                targetPane.viewer.focus();
+            }
+            syncHostGlobals();
+        }
+
+        function cycleTab(delta) {
+            if (tabs.length < 2 || !activeTab) {
+                return;
+            }
+            const idx = tabs.indexOf(activeTab);
+            const next = (idx + delta + tabs.length) % tabs.length;
+            selectTab(tabs[next], true);
+        }
+
+        function navigateHistory(delta) {
+            const nextIdx = navIndex + delta;
+            if (nextIdx < 0 || nextIdx >= navHistory.length) {
+                return;
+            }
+            const target = tabs.find((t) => t.id === navHistory[nextIdx]);
+            if (!target) {
+                return;
+            }
+            navIndex = nextIdx;
+            selectTab(target, false);
+        }
+
+        function wireGutterDrag(gutter, container, firstBranch, secondBranch, direction) {
+            gutter.addEventListener("mousedown", (ev) => {
+                ev.preventDefault();
+                gutter.classList.add("dragging");
+                const rect = container.getBoundingClientRect();
+                const isRow = direction === "row";
+
+                function onMove(moveEv) {
+                    const total = isRow ? rect.width : rect.height;
+                    if (total <= 20) {
+                        return;
+                    }
+                    const offset = isRow ? moveEv.clientX - rect.left : moveEv.clientY - rect.top;
+                    const ratio = Math.max(0.15, Math.min(0.85, offset / total));
+                    firstBranch.style.flex = `${ratio} 1 0%`;
+                    secondBranch.style.flex = `${1 - ratio} 1 0%`;
+                }
+
+                function onUp() {
+                    gutter.classList.remove("dragging");
+                    window.removeEventListener("mousemove", onMove);
+                    window.removeEventListener("mouseup", onUp);
+                }
+
+                window.addEventListener("mousemove", onMove);
+                window.addEventListener("mouseup", onUp);
+            });
+        }
+
+        async function createPane(tab, initCols = 80, initRows = 24) {
+            const label = `PTY ${nextPaneNum++}`;
             const card = document.createElement("section");
             card.className = "pane-card";
 
@@ -249,17 +598,34 @@
             const fitBtn = document.createElement("button");
             fitBtn.textContent = "Fit";
 
+            const splitRBtn = document.createElement("button");
+            splitRBtn.textContent = "|";
+            splitRBtn.title = "Split right";
+
+            const splitDBtn = document.createElement("button");
+            splitDBtn.textContent = "-";
+            splitDBtn.title = "Split down";
+
             const expandBtn = document.createElement("button");
             expandBtn.textContent = "Expand";
 
-            actions.append(mirrorBtn, fitBtn, expandBtn);
+            const closeBtn = document.createElement("button");
+            closeBtn.textContent = "x";
+            closeBtn.title = "Close pane";
+
+            actions.append(mirrorBtn, fitBtn, splitRBtn, splitDBtn, expandBtn, closeBtn);
             bar.append(titleEl, actions);
+
+            bar.addEventListener("mousedown", (ev) => {
+                if (ev.target.tagName === "BUTTON") {
+                    ev.preventDefault();
+                }
+            });
 
             const slot = document.createElement("div");
             slot.className = "pane-slot";
 
             card.append(bar, slot);
-            workspace.appendChild(card);
 
             const viewer = await createTermiganViewer(slot, {
                 wasmUrl: "../dist/termigan.wasm",
@@ -276,7 +642,21 @@
                 ws.addEventListener("open", () => resolve(true), { once: true });
             });
 
-            const pane = { label, card, slot, viewer, ws, readyPromise, titleEl, mirrorBtn, fitBtn, expandBtn };
+            const pane = {
+                label,
+                customTitle: "",
+                tab,
+                card,
+                slot,
+                viewer,
+                ws,
+                readyPromise,
+                titleEl,
+                mirrorBtn,
+                fitBtn,
+                expandBtn,
+                closeBtn,
+            };
 
             ws.addEventListener("message", (ev) => {
                 if (typeof ev.data === "string") {
@@ -303,9 +683,11 @@
 
             viewer.onFocus(() => {
                 activePane = pane;
-                for (const p of panes) {
+                tab.lastActivePane = pane;
+                for (const p of allPanes) {
                     p.card.classList.toggle("focused", p === pane);
                 }
+                syncHostGlobals();
             });
 
             viewer.onBlur(() => {
@@ -313,10 +695,12 @@
             });
 
             viewer.onTitleChange((title) => {
+                pane.customTitle = title;
                 titleEl.textContent = title ? `${label} - ${title}` : label;
                 if (expandedPane === pane) {
                     overlayLabel.textContent = titleEl.textContent;
                 }
+                renderTabBar();
             });
 
             viewer.onExpandedChange((expanded) => {
@@ -339,6 +723,16 @@
                         viewer.sendKey({ key: "w", ctrl: true });
                     } else if (k === "e") {
                         viewer.setExpanded(!viewer.getState().expanded);
+                    } else if (k === "v") {
+                        splitPane(pane, "row");
+                    } else if (k === "h") {
+                        splitPane(pane, "col");
+                    } else if (k === "t") {
+                        createTab();
+                    } else if (k === "n") {
+                        cycleTab(1);
+                    } else if (k === "p") {
+                        cycleTab(-1);
                     } else if (k === "`") {
                         viewer.sendKey({ key: "`", ctrl: true });
                     }
@@ -354,6 +748,31 @@
                     viewer.setExpanded(!viewer.getState().expanded);
                     return "host";
                 }
+                if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+                    if (ev.key >= "1" && ev.key <= "9") {
+                        const target = tabs[Number(ev.key) - 1];
+                        if (target) {
+                            ev.preventDefault();
+                            selectTab(target, true);
+                            return "host";
+                        }
+                    }
+                    if (ev.key === "[") {
+                        ev.preventDefault();
+                        cycleTab(-1);
+                        return "host";
+                    }
+                    if (ev.key === "]") {
+                        ev.preventDefault();
+                        cycleTab(1);
+                        return "host";
+                    }
+                    if (ev.key.toLowerCase() === "t") {
+                        ev.preventDefault();
+                        createTab();
+                        return "host";
+                    }
+                }
                 return "terminal";
             });
 
@@ -367,18 +786,171 @@
                 syncModeButtons(pane);
             });
 
+            splitRBtn.addEventListener("click", () => splitPane(pane, "row"));
+            splitDBtn.addEventListener("click", () => splitPane(pane, "col"));
+
             expandBtn.addEventListener("click", () => {
                 viewer.setExpanded(!viewer.getState().expanded);
             });
 
-            panes.push(pane);
+            closeBtn.addEventListener("click", () => closePane(pane));
+
+            tab.panes.push(pane);
+            allPanes.push(pane);
             await readyPromise;
             return pane;
         }
 
-        const p1 = await mountPane("PTY 1", 80, 24);
-        const p2 = await mountPane("PTY 2", 80, 24);
-        p1.viewer.focus();
+        async function splitPane(targetPane, direction = "row") {
+            const tab = targetPane.tab;
+            const parent = targetPane.card.parentElement;
+            if (!parent) {
+                return null;
+            }
+            const newPane = await createPane(tab, 80, 24);
+
+            const splitEl = document.createElement("div");
+            splitEl.className = `split-container ${direction}`;
+
+            const firstBranch = document.createElement("div");
+            firstBranch.className = "split-branch";
+            firstBranch.style.flex = "0.5 1 0%";
+
+            const gutter = document.createElement("div");
+            gutter.className = `split-gutter ${direction}`;
+
+            const secondBranch = document.createElement("div");
+            secondBranch.className = "split-branch";
+            secondBranch.style.flex = "0.5 1 0%";
+
+            parent.replaceChild(splitEl, targetPane.card);
+            firstBranch.appendChild(targetPane.card);
+            secondBranch.appendChild(newPane.card);
+            splitEl.append(firstBranch, gutter, secondBranch);
+
+            wireGutterDrag(gutter, splitEl, firstBranch, secondBranch, direction);
+            renderTabBar();
+            newPane.viewer.focus();
+            syncHostGlobals();
+            return newPane;
+        }
+
+        function destroyPaneResources(pane) {
+            if (expandedPane === pane) {
+                pane.viewer.setExpanded(false);
+                expandedPane = null;
+                syncOverlayControls();
+            }
+            try {
+                pane.ws.close();
+            } catch {}
+            pane.viewer.dispose();
+            const tabIdx = pane.tab.panes.indexOf(pane);
+            if (tabIdx >= 0) {
+                pane.tab.panes.splice(tabIdx, 1);
+            }
+            const allIdx = allPanes.indexOf(pane);
+            if (allIdx >= 0) {
+                allPanes.splice(allIdx, 1);
+            }
+        }
+
+        function closePane(pane) {
+            const tab = pane.tab;
+            if (tab.panes.length <= 1) {
+                if (tabs.length > 1) {
+                    closeTab(tab);
+                }
+                return;
+            }
+            const branch = pane.card.parentElement;
+            const splitEl = branch && branch.parentElement;
+            destroyPaneResources(pane);
+            if (splitEl && splitEl.classList.contains("split-container")) {
+                const siblingBranch = Array.from(splitEl.children).find(
+                    (el) => el.classList.contains("split-branch") && el !== branch,
+                );
+                const survivingChild = siblingBranch && siblingBranch.firstElementChild;
+                if (survivingChild && splitEl.parentElement) {
+                    splitEl.parentElement.replaceChild(survivingChild, splitEl);
+                }
+            } else {
+                pane.card.remove();
+            }
+            if (tab.lastActivePane === pane) {
+                tab.lastActivePane = tab.panes[0] || null;
+            }
+            if (activePane === pane) {
+                activePane = tab.panes[0] || null;
+                activePane?.viewer.focus();
+            }
+            renderTabBar();
+            syncHostGlobals();
+        }
+
+        async function createTab({ splitInitial = false } = {}) {
+            const id = nextTabId++;
+            const viewportEl = document.createElement("div");
+            viewportEl.className = "tab-viewport";
+            workspace.appendChild(viewportEl);
+
+            const tab = {
+                id,
+                name: `Tab ${id}`,
+                viewportEl,
+                panes: [],
+                lastActivePane: null,
+            };
+            tabs.push(tab);
+
+            const firstPane = await createPane(tab, 80, 24);
+            viewportEl.appendChild(firstPane.card);
+            tab.lastActivePane = firstPane;
+            selectTab(tab, true);
+
+            if (splitInitial) {
+                await splitPane(firstPane, "row");
+                firstPane.viewer.focus();
+            }
+            renderTabBar();
+            return tab;
+        }
+
+        function closeTab(tab) {
+            if (tabs.length <= 1) {
+                return;
+            }
+            const idx = tabs.indexOf(tab);
+            if (idx < 0) {
+                return;
+            }
+            for (const pane of tab.panes.slice()) {
+                destroyPaneResources(pane);
+            }
+            tab.viewportEl.remove();
+            tabs.splice(idx, 1);
+            if (activeTab === tab) {
+                const fallback = tabs[Math.max(0, idx - 1)] || tabs[0];
+                activeTab = null;
+                selectTab(fallback, false);
+            }
+            pruneNavHistory(tab.id);
+            renderTabBar();
+        }
+
+        navBackBtn.addEventListener("click", () => navigateHistory(-1));
+        navFwdBtn.addEventListener("click", () => navigateHistory(1));
+        newTabBtn.addEventListener("click", () => createTab());
+        splitRightBtn.addEventListener("click", () => {
+            if (activePane) {
+                splitPane(activePane, "row");
+            }
+        });
+        splitDownBtn.addEventListener("click", () => {
+            if (activePane) {
+                splitPane(activePane, "col");
+            }
+        });
 
         overlayControls.addEventListener("mousedown", (ev) => {
             ev.preventDefault();
@@ -416,32 +988,20 @@
         document.getElementById("overlay-ctrlc").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "c", ctrl: true }));
         document.getElementById("overlay-ctrlw").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "w", ctrl: true }));
 
-        document.querySelector("header").addEventListener("mousedown", (ev) => {
-            if (ev.target.tagName === "BUTTON") {
-                ev.preventDefault();
-            }
-        });
-
-        document.getElementById("layout-single").addEventListener("click", (ev) => {
-            workspace.classList.add("single");
-            p2.card.style.display = "none";
-            ev.currentTarget.classList.add("active");
-            document.getElementById("layout-split").classList.remove("active");
-        });
-
-        document.getElementById("layout-split").addEventListener("click", (ev) => {
-            workspace.classList.remove("single");
-            p2.card.style.display = "";
-            ev.currentTarget.classList.add("active");
-            document.getElementById("layout-single").classList.remove("active");
-        });
+        for (const bar of [document.querySelector("header"), document.getElementById("tab-strip")]) {
+            bar.addEventListener("mousedown", (ev) => {
+                if (ev.target.tagName === "BUTTON") {
+                    ev.preventDefault();
+                }
+            });
+        }
 
         document.getElementById("btn-esc").addEventListener("click", () => activePane?.viewer.sendKey({ key: "Escape" }));
         document.getElementById("btn-tab").addEventListener("click", () => activePane?.viewer.sendKey({ key: "Tab" }));
         document.getElementById("btn-ctrlc").addEventListener("click", () => activePane?.viewer.sendKey({ key: "c", ctrl: true }));
         document.getElementById("btn-ctrlw").addEventListener("click", () => activePane?.viewer.sendKey({ key: "w", ctrl: true }));
 
-        window.__hostPanes = panes;
+        await createTab({ splitInitial: true });
     </script>
 </body>
 </html>
