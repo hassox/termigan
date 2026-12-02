@@ -322,11 +322,11 @@
 <body>
     <nav id="tab-strip">
         <div class="nav-controls">
-            <button id="btn-nav-back" class="icon-btn" title="Back in tab history (Alt+Left)">&larr;</button>
-            <button id="btn-nav-fwd" class="icon-btn" title="Forward in tab history (Alt+Right)">&rarr;</button>
+            <button id="btn-nav-back" class="icon-btn" title="Back in tab history (Ctrl+` then Left)">&larr;</button>
+            <button id="btn-nav-fwd" class="icon-btn" title="Forward in tab history (Ctrl+` then Right)">&rarr;</button>
         </div>
         <div id="tab-list"></div>
-        <button id="btn-new-tab" title="New tab (Alt+T)">+</button>
+        <button id="btn-new-tab" title="New tab (Ctrl+` then t)">+</button>
     </nav>
     <header>
         <div class="toolbar-group">
@@ -336,7 +336,7 @@
             </span>
             <button id="btn-split-right" title="Split active pane right (Ctrl+` then v)">Split Right</button>
             <button id="btn-split-down" title="Split active pane down (Ctrl+` then h)">Split Down</button>
-            <span id="leader-status" class="leader-pill">Alt+1..9 / Alt+[ ] / Alt+Left Right / Alt+T | Ctrl+` then w/e/v/h/x/t</span>
+            <span id="leader-status" class="leader-pill">Leader: Ctrl+` then 1..9 / n / p / t / v / h / x / e / w</span>
         </div>
         <div class="toolbar-group">
             <button id="btn-esc">Esc</button>
@@ -391,8 +391,8 @@
             leaderArmed = armed;
             leaderPill.classList.toggle("armed", armed);
             leaderPill.textContent = armed
-                ? "Leader: w (Ctrl+W), e (Expand), v (Split Right), h (Split Down), x (Close), t (New Tab)"
-                : "Alt+1..9 / Alt+[ ] / Alt+Left Right / Alt+T | Ctrl+` then w/e/v/h/x/t";
+                ? "Leader armed: 1..9 (Tab), n/p (Next/Prev), Left/Right (History), t (New), v/h (Split), x (Close), e (Expand), w (Ctrl+W)"
+                : "Leader: Ctrl+` then 1..9 / n / p / t / v / h / x / e / w";
         }
 
         function handleHostShortcut(ev, pane) {
@@ -401,8 +401,23 @@
             const targetPane = pane || activePane;
 
             if (leaderArmed) {
+                if (ev.key === "Shift" || ev.key === "Control" || ev.key === "Alt" || ev.key === "Meta") {
+                    return true;
+                }
                 ev.preventDefault();
                 setLeader(false);
+                if (ev.key === "Escape") {
+                    return true;
+                }
+                const digitMatch = code.match(/^Digit([1-9])$/);
+                const digit = digitMatch ? Number(digitMatch[1]) : (ev.key >= "1" && ev.key <= "9" ? Number(ev.key) : 0);
+                if (digit >= 1 && digit <= 9) {
+                    const targetTab = tabs[digit - 1];
+                    if (targetTab) {
+                        selectTab(targetTab, true);
+                    }
+                    return true;
+                }
                 if (code === "KeyW" || keyLower === "w") {
                     targetPane?.viewer.sendKey({ key: "w", ctrl: true });
                 } else if (code === "KeyE" || keyLower === "e") {
@@ -423,10 +438,14 @@
                     }
                 } else if (code === "KeyT" || keyLower === "t") {
                     createTab();
-                } else if (code === "KeyN" || keyLower === "n") {
+                } else if (code === "KeyN" || keyLower === "n" || code === "BracketRight" || ev.key === "]") {
                     cycleTab(1);
-                } else if (code === "KeyP" || keyLower === "p") {
+                } else if (code === "KeyP" || keyLower === "p" || code === "BracketLeft" || ev.key === "[") {
                     cycleTab(-1);
+                } else if (code === "ArrowLeft" || ev.key === "ArrowLeft") {
+                    navigateHistory(-1);
+                } else if (code === "ArrowRight" || ev.key === "ArrowRight") {
+                    navigateHistory(1);
                 } else if (code === "Backquote" || ev.key === "`") {
                     targetPane?.viewer.sendKey({ key: "`", ctrl: true });
                 }
@@ -445,44 +464,6 @@
                     targetPane.viewer.setExpanded(!targetPane.viewer.getState().expanded);
                 }
                 return true;
-            }
-
-            if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
-                const digitMatch = code.match(/^Digit([1-9])$/);
-                const digit = digitMatch ? Number(digitMatch[1]) : (ev.key >= "1" && ev.key <= "9" ? Number(ev.key) : 0);
-                if (digit >= 1 && digit <= 9) {
-                    ev.preventDefault();
-                    const targetTab = tabs[digit - 1];
-                    if (targetTab) {
-                        selectTab(targetTab, true);
-                    }
-                    return true;
-                }
-                if (code === "BracketLeft" || ev.key === "[") {
-                    ev.preventDefault();
-                    cycleTab(-1);
-                    return true;
-                }
-                if (code === "BracketRight" || ev.key === "]") {
-                    ev.preventDefault();
-                    cycleTab(1);
-                    return true;
-                }
-                if (code === "ArrowLeft" || ev.key === "ArrowLeft") {
-                    ev.preventDefault();
-                    navigateHistory(-1);
-                    return true;
-                }
-                if (code === "ArrowRight" || ev.key === "ArrowRight") {
-                    ev.preventDefault();
-                    navigateHistory(1);
-                    return true;
-                }
-                if (code === "KeyT" || keyLower === "t") {
-                    ev.preventDefault();
-                    createTab();
-                    return true;
-                }
             }
 
             return false;
