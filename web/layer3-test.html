@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Termigan Layer 3 Test</title>
+    <style>
+        html, body { margin: 0; padding: 16px; background: #090b10; }
+        #slot {
+            width: 520px;
+            height: 320px;
+            border: 1px solid #30363d;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <div id="slot"></div>
+    <script type="module">
+        import { createTermiganViewer } from "./termigan.js";
+
+        const slot = document.getElementById("slot");
+        const viewer = await createTermiganViewer(slot, {
+            wasmUrl: "../dist/termigan.wasm",
+            cols: 180,
+            rows: 80,
+            scrollbackCap: 1000,
+        });
+
+        window.__resizes = [];
+        window.__expandedEvents = [];
+        window.__inputs = [];
+        viewer.onResize((c, r) => window.__resizes.push([c, r]));
+        viewer.onExpandedChange((e) => window.__expandedEvents.push(e));
+        viewer.onInput((b) => window.__inputs.push(Array.from(b)));
+
+        viewer.setRemoteSize(180, 80);
+        let text = "";
+        for (let i = 0; i < 160; i++) {
+            text += `LINE-${String(i).padStart(3, "0")}-0123456789abcdefghijklmnopqrstuvwxyz\r\n`;
+        }
+        viewer.write(text);
+        window.__viewer = viewer;
+        window.__origEl = viewer.element;
+    </script>
+</body>
+</html>

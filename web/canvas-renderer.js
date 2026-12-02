@@ -69,8 +69,29 @@ export class CanvasRenderer {
         this._padX = 6;
         this._padY = 6;
         this._scrollbarWidth = 8;
+        this._cssWidth = 0;
+        this._cssHeight = 0;
+        this._cssScale = 1;
         this._lastFrameMeta = null;
+        this._baseFontSize = this._fontSize;
+        this._baseMetrics = this._computeMetrics(this._fontSize);
         this.setFontSize(this._fontSize);
+    }
+
+    _computeMetrics(fontSizePx) {
+        const m = measureFontMetrics(this._fontFamily, fontSizePx);
+        return {
+            fontSize: m.fontSize,
+            cellWidth: m.cellWidth,
+            cellHeight: m.cellHeight,
+            padX: this._padX,
+            padY: this._padY,
+            scrollbarWidth: this._scrollbarWidth,
+        };
+    }
+
+    get baseMetrics() {
+        return this._baseMetrics;
     }
 
     get metrics() {
@@ -85,10 +106,25 @@ export class CanvasRenderer {
     }
 
     setFontSize(fontSizePx) {
-        this._fontSize = fontSizePx;
-        const m = measureFontMetrics(this._fontFamily, fontSizePx);
+        const next = Math.max(4, Number(fontSizePx) || this._baseFontSize);
+        if (Math.abs(next - this._fontSize) < 0.05 && this._cellWidth > 0) {
+            return false;
+        }
+        this._fontSize = next;
+        const m = measureFontMetrics(this._fontFamily, next);
         this._cellWidth = m.cellWidth;
         this._cellHeight = m.cellHeight;
+        return true;
+    }
+
+    setCssScale(scale) {
+        const next = Math.max(0.05, Math.min(1, Number(scale) || 1));
+        this._cssScale = next;
+        this._canvas.style.transform = "";
+        if (this._cssWidth > 0 && this._cssHeight > 0) {
+            this._canvas.style.width = `${Math.floor(this._cssWidth * next)}px`;
+            this._canvas.style.height = `${Math.floor(this._cssHeight * next)}px`;
+        }
     }
 
     setFocused(focused) {
@@ -113,17 +149,54 @@ export class CanvasRenderer {
         this._cols = cols;
         this._rows = rows;
         this._dpr = dpr;
+        this._cssWidth = cssW;
+        this._cssHeight = cssH;
         if (changed) {
             this._canvas.width = pxW;
             this._canvas.height = pxH;
-            this._canvas.style.width = `${cssW}px`;
-            this._canvas.style.height = `${cssH}px`;
+            this._canvas.style.width = `${Math.floor(cssW * this._cssScale)}px`;
+            this._canvas.style.height = `${Math.floor(cssH * this._cssScale)}px`;
             this._rowCache = new Array(rows);
             this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             this._ctx.fillStyle = this._theme.background;
             this._ctx.fillRect(0, 0, cssW, cssH);
         }
         return { cssW, cssH, changed };
+    }
+
+    clientToLogical(clientX, clientY) {
+        const rect = this._canvas.getBoundingClientRect();
+        const scaleX = rect.width > 0 ? this._cssWidth / rect.width : 1;
+        const scaleY = rect.height > 0 ? this._cssHeight / rect.height : 1;
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY,
+        };
+    }
+
+    clientToCell(clientX, clientY) {
+        const pt = this.clientToLogical(clientX, clientY);
+        return this.pixelToCell(pt.x, pt.y);
+    }
+
+    isInScrollbar(clientX, clientY) {
+        if (!this._lastFrameMeta || this._lastFrameMeta.altScreen || this._lastFrameMeta.scrollbackLen === 0) {
+            return false;
+        }
+        const pt = this.clientToLogical(clientX, clientY);
+        const trackX = this._padX * 2 + this._cols * this._cellWidth - 2;
+        return pt.x >= trackX && pt.y >= 0 && pt.y <= this._cssHeight;
+    }
+
+    clientYToScrollOffset(clientY) {
+        if (!this._lastFrameMeta || this._lastFrameMeta.scrollbackLen === 0) {
+            return 0;
+        }
+        const pt = this.clientToLogical(0, clientY);
+        const trackY = this._padY;
+        const trackH = Math.max(1, this._rows * this._cellHeight);
+        const ratio = Math.max(0, Math.min(1, (pt.y - trackY) / trackH));
+        return Math.round((1 - ratio) * this._lastFrameMeta.scrollbackLen);
     }
 
     pixelToCell(localX, localY) {

@@ -1,0 +1,184 @@
+export class ViewportController {
+    constructor({
+        remoteCols = 80,
+        remoteRows = 24,
+        baseFontSize = 13,
+        minFontSize = 6,
+    } = {}) {
+        this._sizeMode = "mirror";
+        this._expanded = false;
+        this._remoteCols = Math.max(1, remoteCols | 0);
+        this._remoteRows = Math.max(2, remoteRows | 0);
+        this._baseFontSize = baseFontSize;
+        this._minFontSize = minFontSize;
+        this._scrollbackLen = 0;
+        this._scrollOffset = 0;
+        this._lastEmittedFitCols = 0;
+        this._lastEmittedFitRows = 0;
+    }
+
+    get sizeMode() {
+        return this._sizeMode;
+    }
+
+    get expanded() {
+        return this._expanded;
+    }
+
+    get remoteCols() {
+        return this._remoteCols;
+    }
+
+    get remoteRows() {
+        return this._remoteRows;
+    }
+
+    get scrollbackLen() {
+        return this._scrollbackLen;
+    }
+
+    get scrollOffset() {
+        return this._scrollOffset;
+    }
+
+    setRemoteSize(cols, rows) {
+        const nextCols = Math.max(1, cols | 0);
+        const nextRows = Math.max(2, rows | 0);
+        const changed = nextCols !== this._remoteCols || nextRows !== this._remoteRows;
+        this._remoteCols = nextCols;
+        this._remoteRows = nextRows;
+        return changed;
+    }
+
+    setSizeMode(mode) {
+        if (mode !== "mirror" && mode !== "fit") {
+            throw new Error(`Invalid size mode: ${mode}`);
+        }
+        const changed = this._sizeMode !== mode;
+        this._sizeMode = mode;
+        if (mode === "mirror") {
+            this._lastEmittedFitCols = 0;
+            this._lastEmittedFitRows = 0;
+        }
+        return changed;
+    }
+
+    setExpanded(expanded) {
+        const next = Boolean(expanded);
+        const changed = this._expanded !== next;
+        this._expanded = next;
+        return changed;
+    }
+
+    proposeFitSize(containerW, containerH, baseMetrics) {
+        const padW = baseMetrics.padX * 2 + baseMetrics.scrollbarWidth;
+        const padH = baseMetrics.padY * 2;
+        const availW = Math.max(baseMetrics.cellWidth, containerW - padW);
+        const availH = Math.max(baseMetrics.cellHeight * 2, containerH - padH);
+        const cols = Math.max(1, Math.floor(availW / baseMetrics.cellWidth));
+        const rows = Math.max(2, Math.floor(availH / baseMetrics.cellHeight));
+        return { cols, rows };
+    }
+
+    computeLayout(containerW, containerH, baseMetrics) {
+        const safeW = Math.max(1, containerW);
+        const safeH = Math.max(1, containerH);
+        const padW = baseMetrics.padX * 2 + baseMetrics.scrollbarWidth;
+        const padH = baseMetrics.padY * 2;
+
+        if (this._sizeMode === "fit") {
+            const fit = this.proposeFitSize(safeW, safeH, baseMetrics);
+            const emitResize =
+                fit.cols !== this._lastEmittedFitCols ||
+                fit.rows !== this._lastEmittedFitRows;
+            if (emitResize) {
+                this._lastEmittedFitCols = fit.cols;
+                this._lastEmittedFitRows = fit.rows;
+            }
+            const renderedWidth = fit.cols * baseMetrics.cellWidth + padW;
+            const renderedHeight = fit.rows * baseMetrics.cellHeight + padH;
+            return {
+                cols: fit.cols,
+                rows: fit.rows,
+                fontSize: this._baseFontSize,
+                cssScale: 1,
+                renderedWidth,
+                renderedHeight,
+                emitResize,
+            };
+        }
+
+        const cols = this._remoteCols;
+        const rows = this._remoteRows;
+        const baseGridW = cols * baseMetrics.cellWidth + padW;
+        const baseGridH = rows * baseMetrics.cellHeight + padH;
+
+        const scaleW = safeW / baseGridW;
+        const scaleH = safeH / baseGridH;
+        const targetScale = Math.min(1, scaleW, scaleH);
+
+        const desiredFont = this._baseFontSize * targetScale;
+        const fontSize = Math.max(this._minFontSize, Math.min(this._baseFontSize, desiredFont));
+        const fontRatio = fontSize / this._baseFontSize;
+        const nativeW = cols * (baseMetrics.cellWidth * fontRatio) + padW;
+        const nativeH = rows * (baseMetrics.cellHeight * fontRatio) + padH;
+        const cssScale = Math.min(1, safeW / nativeW, safeH / nativeH);
+
+        return {
+            cols,
+            rows,
+            fontSize,
+            cssScale,
+            renderedWidth: nativeW * cssScale,
+            renderedHeight: nativeH * cssScale,
+            emitResize: false,
+        };
+    }
+
+    onScrollbackUpdated(nextLen, altScreen) {
+        const clampedLen = Math.max(0, nextLen | 0);
+        if (altScreen) {
+            this._scrollbackLen = clampedLen;
+            if (this._scrollOffset > clampedLen) {
+                this._scrollOffset = clampedLen;
+            }
+            return;
+        }
+        const delta = clampedLen - this._scrollbackLen;
+        this._scrollbackLen = clampedLen;
+        if (this._scrollOffset === 0) {
+            return;
+        }
+        if (delta > 0) {
+            this._scrollOffset = Math.min(clampedLen, this._scrollOffset + delta);
+        } else {
+            this._scrollOffset = Math.min(clampedLen, this._scrollOffset);
+        }
+    }
+
+    handleWheel(deltaLines, altScreen) {
+        if (deltaLines === 0) {
+            return { handledAsNormalScroll: !altScreen, changed: false, forwardWheelLines: 0 };
+        }
+        if (altScreen) {
+            return { handledAsNormalScroll: false, changed: false, forwardWheelLines: deltaLines };
+        }
+        const prev = this._scrollOffset;
+        const next = Math.max(0, Math.min(this._scrollbackLen, prev - deltaLines));
+        this._scrollOffset = next;
+        return { handledAsNormalScroll: true, changed: next !== prev, forwardWheelLines: 0 };
+    }
+
+    setScrollOffset(offset) {
+        const next = Math.max(0, Math.min(this._scrollbackLen, offset | 0));
+        const changed = next !== this._scrollOffset;
+        this._scrollOffset = next;
+        return changed;
+    }
+
+    scrollToBottom() {
+        const changed = this._scrollOffset !== 0;
+        this._scrollOffset = 0;
+        return changed;
+    }
+}
