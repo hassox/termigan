@@ -1,0 +1,4 @@
+dist/
+platform/targets/
+decisions.tsv
+*.png

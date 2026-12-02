@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mkdir -p platform/targets/wasm32 dist
+clang --target=wasm32 -Os -fno-builtin -c platform/host.c -o platform/targets/wasm32/host.o
+roc build --target=wasm32 --opt=size --specialize=yes app/main.roc --output=dist/termigan.wasm

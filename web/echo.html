@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Termigan Echo Host</title>
+    <style>
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: #090b10;
+            color: #e6edf3;
+            font-family: system-ui, sans-serif;
+            display: flex;
+            flex-direction: column;
+        }
+        #host {
+            flex: 1;
+            margin: 16px;
+            border: 1px solid #2d333b;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <div id="host"></div>
+    <script type="module">
+        import { createTermiganViewer } from "./termigan.js";
+
+        const host = document.getElementById("host");
+        const viewer = await createTermiganViewer(host, {
+            wasmUrl: "../dist/termigan.wasm",
+            cols: 80,
+            rows: 24,
+        });
+
+        window.__termiganEchoLog = [];
+        viewer.onInput((bytes) => {
+            window.__termiganEchoLog.push(Array.from(bytes));
+            const out = [];
+            for (const b of bytes) {
+                if (b === 13) {
+                    out.push(13, 10);
+                } else if (b === 3) {
+                    out.push(94, 67, 13, 10);
+                } else {
+                    out.push(b);
+                }
+            }
+            viewer.write(new Uint8Array(out));
+        });
+
+        viewer.write("\x1b[1;32mTermigan Layer 1 Ready\x1b[0m\r\nType here: ");
+        viewer.focus();
+        window.__termiganViewer = viewer;
+    </script>
+</body>
+</html>

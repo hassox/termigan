@@ -1,0 +1,249 @@
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+const moduleCache = new Map();
+
+export async function loadTermiganModule(wasmSource) {
+    if (wasmSource instanceof WebAssembly.Module) {
+        return wasmSource;
+    }
+    if (wasmSource instanceof Uint8Array || wasmSource instanceof ArrayBuffer) {
+        return WebAssembly.compile(wasmSource);
+    }
+    const url = String(wasmSource);
+    if (!moduleCache.has(url)) {
+        const promise = (async () => {
+            const response = await fetch(url);
+            if (!response.ok) {
+                throw new Error(`Failed to fetch ${url}: ${response.status}`);
+            }
+            const bytes = await response.arrayBuffer();
+            return WebAssembly.compile(bytes);
+        })();
+        moduleCache.set(url, promise);
+    }
+    return moduleCache.get(url);
+}
+
+export function decodeFrame(bytes) {
+    if (bytes.byteLength < 36) {
+        throw new Error(`Truncated frame header: ${bytes.byteLength}`);
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const cols = view.getUint32(0, true);
+    const rows = view.getUint32(4, true);
+    const cursorRow = view.getUint32(8, true);
+    const cursorCol = view.getUint32(12, true);
+    const scrollbackLen = view.getUint32(16, true);
+    const scrollOffset = view.getUint32(20, true);
+    const dirtyRowCount = view.getUint32(24, true);
+    const flags = view.getUint8(28);
+    const cursorStyle = view.getUint8(29);
+    const titleSeq = view.getUint32(32, true);
+
+    const dirtyRows = new Array(dirtyRowCount);
+    let offset = 36;
+    const rowStride = 5 + cols * 16;
+    for (let i = 0; i < dirtyRowCount; i++) {
+        const rowIndex = view.getUint32(offset, true);
+        const rowFlags = view.getUint8(offset + 4);
+        const cellStart = offset + 5;
+        const cells = new Array(cols);
+        for (let c = 0; c < cols; c++) {
+            const p = cellStart + c * 16;
+            cells[c] = {
+                cp: view.getUint32(p, true),
+                fgKind: view.getUint8(p + 4),
+                fgR: view.getUint8(p + 5),
+                fgG: view.getUint8(p + 6),
+                fgB: view.getUint8(p + 7),
+                bgKind: view.getUint8(p + 8),
+                bgR: view.getUint8(p + 9),
+                bgG: view.getUint8(p + 10),
+                bgB: view.getUint8(p + 11),
+                attrs: view.getUint16(p + 12, true),
+                width: view.getUint8(p + 14),
+            };
+        }
+        dirtyRows[i] = {
+            rowIndex,
+            wrapped: (rowFlags & 1) !== 0,
+            cells,
+        };
+        offset += rowStride;
+    }
+
+    return {
+        cols,
+        rows,
+        cursorRow,
+        cursorCol,
+        scrollbackLen,
+        scrollOffset,
+        cursorVisible: (flags & 1) !== 0,
+        altScreen: (flags & 2) !== 0,
+        appCursorKeys: (flags & 4) !== 0,
+        bracketedPaste: (flags & 8) !== 0,
+        mouseActive: (flags & 16) !== 0,
+        sgrMouse: (flags & 32) !== 0,
+        cursorStyle,
+        titleSeq,
+        dirtyRows,
+    };
+}
+
+export function encodeModifiers({ shift = false, alt = false, ctrl = false, meta = false } = {}) {
+    return (shift ? 1 : 0) | (alt ? 2 : 0) | (ctrl ? 4 : 0) | (meta ? 8 : 0);
+}
+
+export class WasmTerminalEngine {
+    constructor(instance, cols, rows, scrollbackCap) {
+        this._instance = instance;
+        this._exports = instance.exports;
+        this._handle = this._exports.term_create(cols, rows, scrollbackCap);
+        this._disposed = false;
+    }
+
+    static async create(wasmSource, { cols = 80, rows = 24, scrollbackCap = 10000 } = {}) {
+        const mod = await loadTermiganModule(wasmSource);
+        const instance = await WebAssembly.instantiate(mod, {});
+        return new WasmTerminalEngine(instance, cols, rows, scrollbackCap);
+    }
+
+    get disposed() {
+        return this._disposed;
+    }
+
+    _stageBytes(bytes) {
+        const ptr = this._exports.term_alloc_in(bytes.byteLength);
+        if (bytes.byteLength > 0) {
+            const mem = new Uint8Array(this._exports.memory.buffer, ptr, bytes.byteLength);
+            mem.set(bytes);
+        }
+        return bytes.byteLength;
+    }
+
+    _readAndFreeOut(len) {
+        if (len === 0) {
+            this._exports.term_out_free();
+            return new Uint8Array(0);
+        }
+        const ptr = this._exports.term_out_ptr();
+        const copy = new Uint8Array(len);
+        copy.set(new Uint8Array(this._exports.memory.buffer, ptr, len));
+        this._exports.term_out_free();
+        return copy;
+    }
+
+    write(data) {
+        if (this._disposed) {
+            return;
+        }
+        const bytes = typeof data === "string"
+            ? textEncoder.encode(data)
+            : data instanceof Uint8Array
+                ? data
+                : new Uint8Array(data);
+        const len = this._stageBytes(bytes);
+        this._exports.term_write(this._handle, len);
+    }
+
+    reset() {
+        if (this._disposed) {
+            return;
+        }
+        this._exports.term_reset(this._handle);
+    }
+
+    resize(cols, rows) {
+        if (this._disposed) {
+            return;
+        }
+        this._exports.term_resize(this._handle, Math.max(1, cols | 0), Math.max(2, rows | 0));
+    }
+
+    render(scrollOffset = 0, forceFull = false) {
+        if (this._disposed) {
+            return null;
+        }
+        const len = this._exports.term_render(this._handle, scrollOffset >>> 0, forceFull ? 1 : 0);
+        const bytes = this._readAndFreeOut(len);
+        return decodeFrame(bytes);
+    }
+
+    encodeKey(keySpec) {
+        if (this._disposed) {
+            return new Uint8Array(0);
+        }
+        const keyBytes = textEncoder.encode(keySpec.key || "");
+        const len = this._stageBytes(keyBytes);
+        const mods = encodeModifiers(keySpec);
+        const outLen = this._exports.term_encode_key(this._handle, len, mods);
+        return this._readAndFreeOut(outLen);
+    }
+
+    encodePaste(textOrBytes) {
+        if (this._disposed) {
+            return new Uint8Array(0);
+        }
+        const bytes = typeof textOrBytes === "string"
+            ? textEncoder.encode(textOrBytes)
+            : new Uint8Array(textOrBytes);
+        const len = this._stageBytes(bytes);
+        const outLen = this._exports.term_encode_paste(this._handle, len);
+        return this._readAndFreeOut(outLen);
+    }
+
+    encodeWheel(delta, col, row) {
+        if (this._disposed) {
+            return new Uint8Array(0);
+        }
+        const outLen = this._exports.term_encode_wheel(this._handle, delta | 0, col >>> 0, row >>> 0);
+        return this._readAndFreeOut(outLen);
+    }
+
+    takeReplies() {
+        if (this._disposed) {
+            return new Uint8Array(0);
+        }
+        const outLen = this._exports.term_take_replies(this._handle);
+        return this._readAndFreeOut(outLen);
+    }
+
+    getTitle() {
+        if (this._disposed) {
+            return "";
+        }
+        const outLen = this._exports.term_get_title(this._handle);
+        const bytes = this._readAndFreeOut(outLen);
+        return textDecoder.decode(bytes);
+    }
+
+    getText(startAbsRow, startCol, endAbsRow, endCol) {
+        if (this._disposed) {
+            return "";
+        }
+        const outLen = this._exports.term_get_text(
+            this._handle,
+            startAbsRow >>> 0,
+            startCol >>> 0,
+            endAbsRow >>> 0,
+            endCol >>> 0,
+        );
+        const bytes = this._readAndFreeOut(outLen);
+        return textDecoder.decode(bytes);
+    }
+
+    liveBytes() {
+        return this._exports.term_live_bytes();
+    }
+
+    dispose() {
+        if (this._disposed) {
+            return;
+        }
+        this._disposed = true;
+        this._exports.term_destroy(this._handle);
+        this._handle = 0;
+    }
+}
