@@ -322,11 +322,11 @@
 <body>
     <nav id="tab-strip">
         <div class="nav-controls">
-            <button id="btn-nav-back" class="icon-btn" title="Back in tab history (Ctrl+` then Left)">&larr;</button>
-            <button id="btn-nav-fwd" class="icon-btn" title="Forward in tab history (Ctrl+` then Right)">&rarr;</button>
+            <button id="btn-nav-back" class="icon-btn" title="Back in tab history">&larr;</button>
+            <button id="btn-nav-fwd" class="icon-btn" title="Forward in tab history">&rarr;</button>
         </div>
         <div id="tab-list"></div>
-        <button id="btn-new-tab" title="New tab (Ctrl+` then t)">+</button>
+        <button id="btn-new-tab" title="New tab (Ctrl+` then c)">+</button>
     </nav>
     <header>
         <div class="toolbar-group">
@@ -334,9 +334,9 @@
                 <img class="brand-logo" src="../assets/logo.svg" alt="Termigan logo" />
                 <strong>Termigan</strong>
             </span>
-            <button id="btn-split-right" title="Split active pane right (Ctrl+` then v)">Split Right</button>
-            <button id="btn-split-down" title="Split active pane down (Ctrl+` then h)">Split Down</button>
-            <span id="leader-status" class="leader-pill">Leader: Ctrl+` then 1..9 / n / p / t / v / h / x / e / w</span>
+            <button id="btn-split-right" title="Split active pane right (Ctrl+` then % or |)">Split Right</button>
+            <button id="btn-split-down" title="Split active pane down (Ctrl+` then &quot; or -)">Split Down</button>
+            <span id="leader-status" class="leader-pill">Leader: Ctrl+` (hjkl/arrows/o/; panes | c/n/p/1..9 tabs | %/" splits | z zoom)</span>
         </div>
         <div class="toolbar-group">
             <button id="btn-esc">Esc</button>
@@ -391,8 +391,94 @@
             leaderArmed = armed;
             leaderPill.classList.toggle("armed", armed);
             leaderPill.textContent = armed
-                ? "Leader armed: 1..9 (Tab), n/p (Next/Prev), Left/Right (History), t (New), v/h (Split), x (Close), e (Expand), w (Ctrl+W)"
-                : "Leader: Ctrl+` then 1..9 / n / p / t / v / h / x / e / w";
+                ? "Leader armed: hjkl/arrows/o/; (Pane) | c/n/p/1..9 (Tab) | %/| \"/- (Split) | z (Zoom) | x (Close) | w (Ctrl+W)"
+                : "Leader: Ctrl+` (hjkl/arrows/o/; panes | c/n/p/1..9 tabs | %/\" splits | z zoom)";
+        }
+
+        function focusPane(pane) {
+            if (!pane || !activeTab || !activeTab.panes.includes(pane)) {
+                return;
+            }
+            if (expandedPane && expandedPane !== pane) {
+                expandedPane.viewer.setExpanded(false);
+            }
+            pane.viewer.focus();
+        }
+
+        function cyclePane(delta) {
+            if (!activeTab || activeTab.panes.length < 2) {
+                return;
+            }
+            const idx = activeTab.panes.indexOf(activePane);
+            const base = idx >= 0 ? idx : 0;
+            const next = (base + delta + activeTab.panes.length) % activeTab.panes.length;
+            focusPane(activeTab.panes[next]);
+        }
+
+        function focusLastPane() {
+            if (!activeTab) {
+                return;
+            }
+            const prev = activeTab.prevActivePane;
+            if (prev && prev !== activePane && activeTab.panes.includes(prev)) {
+                focusPane(prev);
+            } else {
+                cyclePane(1);
+            }
+        }
+
+        function focusPaneInDirection(dir) {
+            if (!activeTab || !activePane || activeTab.panes.length < 2) {
+                return;
+            }
+            const cur = activePane.card.getBoundingClientRect();
+            const cx = (cur.left + cur.right) / 2;
+            const cy = (cur.top + cur.bottom) / 2;
+            let best = null;
+            let bestScore = Infinity;
+
+            for (const cand of activeTab.panes) {
+                if (cand === activePane) {
+                    continue;
+                }
+                const r = cand.card.getBoundingClientRect();
+                const rx = (r.left + r.right) / 2;
+                const ry = (r.top + r.bottom) / 2;
+                let primary = -1;
+                let overlap = 0;
+                let crossDist = 0;
+
+                if (dir === "left" && rx < cx - 2) {
+                    primary = Math.max(0, cur.left - r.right);
+                    overlap = Math.max(0, Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top));
+                    crossDist = Math.abs(cy - ry);
+                } else if (dir === "right" && rx > cx + 2) {
+                    primary = Math.max(0, r.left - cur.right);
+                    overlap = Math.max(0, Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top));
+                    crossDist = Math.abs(cy - ry);
+                } else if (dir === "up" && ry < cy - 2) {
+                    primary = Math.max(0, cur.top - r.bottom);
+                    overlap = Math.max(0, Math.min(cur.right, r.right) - Math.max(cur.left, r.left));
+                    crossDist = Math.abs(cx - rx);
+                } else if (dir === "down" && ry > cy + 2) {
+                    primary = Math.max(0, r.top - cur.bottom);
+                    overlap = Math.max(0, Math.min(cur.right, r.right) - Math.max(cur.left, r.left));
+                    crossDist = Math.abs(cx - rx);
+                }
+
+                if (primary < 0) {
+                    continue;
+                }
+                const score = (overlap > 0 ? 0 : 100000) + primary * 10 + crossDist;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = cand;
+                }
+            }
+
+            if (best) {
+                focusPane(best);
+            }
         }
 
         function handleHostShortcut(ev, pane) {
@@ -409,8 +495,26 @@
                 if (ev.key === "Escape") {
                     return true;
                 }
+                if (ev.key === "%" || ev.key === "|") {
+                    if (targetPane) {
+                        splitPane(targetPane, "row");
+                    }
+                    return true;
+                }
+                if (ev.key === "\"" || ev.key === "-") {
+                    if (targetPane) {
+                        splitPane(targetPane, "col");
+                    }
+                    return true;
+                }
+                if (ev.key === ";") {
+                    focusLastPane();
+                    return true;
+                }
                 const digitMatch = code.match(/^Digit([1-9])$/);
-                const digit = digitMatch ? Number(digitMatch[1]) : (ev.key >= "1" && ev.key <= "9" ? Number(ev.key) : 0);
+                const digit = !ev.shiftKey
+                    ? (digitMatch ? Number(digitMatch[1]) : (ev.key >= "1" && ev.key <= "9" ? Number(ev.key) : 0))
+                    : 0;
                 if (digit >= 1 && digit <= 9) {
                     const targetTab = tabs[digit - 1];
                     if (targetTab) {
@@ -418,34 +522,32 @@
                     }
                     return true;
                 }
-                if (code === "KeyW" || keyLower === "w") {
-                    targetPane?.viewer.sendKey({ key: "w", ctrl: true });
-                } else if (code === "KeyE" || keyLower === "e") {
+                if (code === "KeyH" || keyLower === "h" || code === "ArrowLeft" || ev.key === "ArrowLeft") {
+                    focusPaneInDirection("left");
+                } else if (code === "KeyJ" || keyLower === "j" || code === "ArrowDown" || ev.key === "ArrowDown") {
+                    focusPaneInDirection("down");
+                } else if (code === "KeyK" || keyLower === "k" || code === "ArrowUp" || ev.key === "ArrowUp") {
+                    focusPaneInDirection("up");
+                } else if (code === "KeyL" || keyLower === "l" || code === "ArrowRight" || ev.key === "ArrowRight") {
+                    focusPaneInDirection("right");
+                } else if (code === "KeyO" || keyLower === "o") {
+                    cyclePane(1);
+                } else if (code === "KeyZ" || keyLower === "z" || code === "KeyE" || keyLower === "e") {
                     if (targetPane) {
                         targetPane.viewer.setExpanded(!targetPane.viewer.getState().expanded);
-                    }
-                } else if (code === "KeyV" || keyLower === "v") {
-                    if (targetPane) {
-                        splitPane(targetPane, "row");
-                    }
-                } else if (code === "KeyH" || keyLower === "h") {
-                    if (targetPane) {
-                        splitPane(targetPane, "col");
                     }
                 } else if (code === "KeyX" || keyLower === "x") {
                     if (targetPane) {
                         closePane(targetPane);
                     }
-                } else if (code === "KeyT" || keyLower === "t") {
+                } else if (code === "KeyC" || keyLower === "c" || code === "KeyT" || keyLower === "t") {
                     createTab();
                 } else if (code === "KeyN" || keyLower === "n" || code === "BracketRight" || ev.key === "]") {
                     cycleTab(1);
                 } else if (code === "KeyP" || keyLower === "p" || code === "BracketLeft" || ev.key === "[") {
                     cycleTab(-1);
-                } else if (code === "ArrowLeft" || ev.key === "ArrowLeft") {
-                    navigateHistory(-1);
-                } else if (code === "ArrowRight" || ev.key === "ArrowRight") {
-                    navigateHistory(1);
+                } else if (code === "KeyW" || keyLower === "w") {
+                    targetPane?.viewer.sendKey({ key: "w", ctrl: true });
                 } else if (code === "Backquote" || ev.key === "`") {
                     targetPane?.viewer.sendKey({ key: "`", ctrl: true });
                 }
@@ -773,6 +875,9 @@
             });
 
             viewer.onFocus(() => {
+                if (tab.lastActivePane && tab.lastActivePane !== pane) {
+                    tab.prevActivePane = tab.lastActivePane;
+                }
                 activePane = pane;
                 tab.lastActivePane = pane;
                 for (const p of allPanes) {
@@ -937,6 +1042,7 @@
                 viewportEl,
                 panes: [],
                 lastActivePane: null,
+                prevActivePane: null,
             };
             tabs.push(tab);
 

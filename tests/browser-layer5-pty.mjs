@@ -257,11 +257,11 @@ try {
     const afterClosePane = await session.cdp.eval(`window.__hostPanes.length`);
     assert.equal(afterClosePane, 1, "closing bottom split pane should leave top pane alive");
 
-    async function sendLeader(key, code) {
+    async function sendLeader(key, code, modifiers = 0) {
         await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "`", code: "Backquote", modifiers: 2 });
         await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "`", code: "Backquote", modifiers: 2 });
-        await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code });
-        await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code });
+        await session.cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers });
+        await session.cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
     }
 
     await sendLeader("1", "Digit1");
@@ -269,11 +269,49 @@ try {
     const leader1TabId = await session.cdp.eval(`window.__hostApi.getActiveTab().id`);
     assert.equal(leader1TabId, 1, "Ctrl+` then 1 should switch back to Tab 1");
 
-    await sendLeader("t", "KeyT");
+    await session.cdp.eval(`window.__hostPanes[0].viewer.focus()`);
+    await sendLeader("l", "KeyL");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), "PTY 2", "Ctrl+` then l should focus right pane");
+
+    await sendLeader("h", "KeyH");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), "PTY 1", "Ctrl+` then h should focus left pane");
+
+    await sendLeader(";", "Semicolon");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), "PTY 2", "Ctrl+` then ; should toggle to last pane");
+
+    await sendLeader("o", "KeyO");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), "PTY 1", "Ctrl+` then o should cycle pane");
+
+    await sendLeader("z", "KeyZ");
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(await session.cdp.eval(`window.__hostPanes[0].viewer.getState().expanded`), true, "Ctrl+` then z should zoom pane");
+    await sendLeader("z", "KeyZ");
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(await session.cdp.eval(`window.__hostPanes[0].viewer.getState().expanded`), false, "Ctrl+` then z should unzoom pane");
+
+    await sendLeader("c", "KeyC");
     await new Promise((r) => setTimeout(r, 350));
-    const afterLeaderT = await session.cdp.eval(`({ count: window.__hostTabs.length, activeId: window.__hostApi.getActiveTab().id })`);
-    assert.equal(afterLeaderT.count, 3, "Ctrl+` then t must create Tab 3");
-    assert.equal(afterLeaderT.activeId, 3);
+    const afterLeaderC = await session.cdp.eval(`({ count: window.__hostTabs.length, activeId: window.__hostApi.getActiveTab().id })`);
+    assert.equal(afterLeaderC.count, 3, "Ctrl+` then c must create Tab 3");
+    assert.equal(afterLeaderC.activeId, 3);
+
+    await sendLeader("\"", "Quote", 8);
+    await new Promise((r) => setTimeout(r, 350));
+    assert.equal(await session.cdp.eval(`window.__hostPanes.length`), 2, "Ctrl+` then \" should split down");
+
+    await sendLeader("k", "KeyK");
+    await new Promise((r) => setTimeout(r, 100));
+    const topLabel = await session.cdp.eval(`window.__hostPanes[0].label`);
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), topLabel, "Ctrl+` then k should focus top pane");
+
+    await sendLeader("ArrowDown", "ArrowDown");
+    await new Promise((r) => setTimeout(r, 100));
+    const botLabel = await session.cdp.eval(`window.__hostPanes[1].label`);
+    assert.equal(await session.cdp.eval(`window.__hostApi.getActivePane().label`), botLabel, "Ctrl+` then Down should focus bottom pane");
 
     await sendLeader("p", "KeyP");
     await new Promise((r) => setTimeout(r, 150));
@@ -284,10 +322,6 @@ try {
     assert.equal(await session.cdp.eval(`window.__hostApi.getActiveTab().id`), 3, "Ctrl+` then n should move to Tab 3");
 
     await sendLeader("9", "Digit9");
-    await sendLeader("ArrowLeft", "ArrowLeft");
-    await new Promise((r) => setTimeout(r, 150));
-    assert.equal(await session.cdp.eval(`window.__hostApi.getActiveTab().id`), 2, "Ctrl+` then Left should go back in tab history");
-
     await sendLeader("1", "Digit1");
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(await session.cdp.eval(`window.__hostApi.getActiveTab().id`), 1);
