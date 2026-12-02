@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Termigan Layer 4 Test</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 16px;
+            background: #090b10;
+            color: #e6edf3;
+            display: flex;
+            gap: 16px;
+        }
+        .pane {
+            width: 440px;
+            height: 280px;
+            border: 1px solid #30363d;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <termigan-viewer id="v1" class="pane" wasm-url="../dist/termigan.wasm" cols="12" rows="6"></termigan-viewer>
+    <termigan-viewer id="v2" class="pane" wasm-url="../dist/termigan.wasm" cols="40" rows="12"></termigan-viewer>
+    <script type="module">
+        import "./termigan.js";
+
+        const el1 = document.getElementById("v1");
+        const el2 = document.getElementById("v2");
+        const [v1, v2] = await Promise.all([el1.ready(), el2.ready()]);
+
+        window.__log1 = [];
+        window.__log2 = [];
+        window.__hostKeys = [];
+        window.__focusEvents = [];
+
+        v1.onInput((b) => window.__log1.push(Array.from(b)));
+        v2.onInput((b) => window.__log2.push(Array.from(b)));
+        v1.onFocus(() => window.__focusEvents.push("v1:focus"));
+        v1.onBlur(() => window.__focusEvents.push("v1:blur"));
+        v2.onFocus(() => window.__focusEvents.push("v2:focus"));
+        v2.onBlur(() => window.__focusEvents.push("v2:blur"));
+
+        v1.setKeyInterceptor((ev) => {
+            if (ev.ctrlKey && ev.key.toLowerCase() === "k") {
+                return "host";
+            }
+            return "terminal";
+        });
+
+        window.addEventListener("keydown", (ev) => {
+            if (ev.ctrlKey && ev.key.toLowerCase() === "k") {
+                window.__hostKeys.push("Ctrl+K");
+            }
+        });
+
+        v1.write("0123456789ABCDEF\r\nsecond");
+        v2.write("PANE TWO ISOLATED\r\n");
+
+        window.__v1 = v1;
+        window.__v2 = v2;
+    </script>
+</body>
+</html>
