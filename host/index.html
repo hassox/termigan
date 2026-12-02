@@ -103,6 +103,48 @@
             background: #9e6a03;
             color: #ffffff;
         }
+        #overlay-controls {
+            inset: 10px 14px auto auto;
+            margin: 0;
+            padding: 6px 10px;
+            border: 1px solid #303846;
+            border-radius: 8px;
+            background: rgba(21, 26, 36, 0.92);
+            color: #e6edf3;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+            font-size: 12px;
+            opacity: 0.45;
+            transition: opacity 140ms ease;
+        }
+        #overlay-controls:popover-open {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #overlay-controls:hover,
+        #overlay-controls:focus-within {
+            opacity: 1;
+        }
+        .overlay-divider {
+            width: 1px;
+            height: 16px;
+            background: #303846;
+        }
+        .overlay-label {
+            color: #c9d1d9;
+            font-weight: 600;
+            padding: 0 2px;
+        }
+        button.restore-btn {
+            background: #1f6feb;
+            border-color: #388bfd;
+            color: #ffffff;
+            font-weight: 600;
+        }
+        button.restore-btn:hover {
+            background: #388bfd;
+        }
     </style>
 </head>
 <body>
@@ -121,19 +163,69 @@
         </div>
     </header>
     <main id="workspace"></main>
+    <div id="overlay-controls" popover="manual">
+        <span id="overlay-label" class="overlay-label"></span>
+        <span class="overlay-divider"></span>
+        <button id="overlay-mirror">Mirror</button>
+        <button id="overlay-fit">Fit</button>
+        <span class="overlay-divider"></span>
+        <button id="overlay-esc">Esc</button>
+        <button id="overlay-tab">Tab</button>
+        <button id="overlay-ctrlc">Ctrl+C</button>
+        <button id="overlay-ctrlw">Ctrl+W</button>
+        <span class="overlay-divider"></span>
+        <button id="overlay-restore" class="restore-btn" title="Restore inline (Ctrl+Shift+E)">Restore</button>
+    </div>
     <script type="module">
         import { createTermiganViewer } from "../web/termigan.js";
 
         const workspace = document.getElementById("workspace");
         const leaderPill = document.getElementById("leader-status");
+        const overlayControls = document.getElementById("overlay-controls");
+        const overlayLabel = document.getElementById("overlay-label");
+        const overlayMirrorBtn = document.getElementById("overlay-mirror");
+        const overlayFitBtn = document.getElementById("overlay-fit");
+        const overlayRestoreBtn = document.getElementById("overlay-restore");
         const panes = [];
         let activePane = null;
+        let expandedPane = null;
         let leaderArmed = false;
 
         function setLeader(armed) {
             leaderArmed = armed;
             leaderPill.classList.toggle("armed", armed);
             leaderPill.textContent = armed ? "Leader armed: press w (Ctrl+W) or e (Expand)" : "Leader: Ctrl+` then w/e";
+        }
+
+        function syncModeButtons(pane) {
+            const mode = pane.viewer.getState().sizeMode;
+            pane.mirrorBtn.classList.toggle("active", mode === "mirror");
+            pane.fitBtn.classList.toggle("active", mode === "fit");
+            if (expandedPane === pane) {
+                overlayMirrorBtn.classList.toggle("active", mode === "mirror");
+                overlayFitBtn.classList.toggle("active", mode === "fit");
+            }
+        }
+
+        function syncOverlayControls() {
+            if (expandedPane) {
+                overlayLabel.textContent = expandedPane.titleEl.textContent || expandedPane.label;
+                syncModeButtons(expandedPane);
+                if (typeof overlayControls.showPopover === "function") {
+                    try {
+                        if (overlayControls.matches(":popover-open")) {
+                            overlayControls.hidePopover();
+                        }
+                        overlayControls.showPopover();
+                    } catch {}
+                }
+            } else if (typeof overlayControls.hidePopover === "function") {
+                try {
+                    if (overlayControls.matches(":popover-open")) {
+                        overlayControls.hidePopover();
+                    }
+                } catch {}
+            }
         }
 
         async function mountPane(label, initCols, initRows) {
@@ -222,11 +314,20 @@
 
             viewer.onTitleChange((title) => {
                 titleEl.textContent = title ? `${label} - ${title}` : label;
+                if (expandedPane === pane) {
+                    overlayLabel.textContent = titleEl.textContent;
+                }
             });
 
             viewer.onExpandedChange((expanded) => {
                 expandBtn.classList.toggle("active", expanded);
                 expandBtn.textContent = expanded ? "Restore" : "Expand";
+                if (expanded) {
+                    expandedPane = pane;
+                } else if (expandedPane === pane) {
+                    expandedPane = null;
+                }
+                syncOverlayControls();
             });
 
             viewer.setKeyInterceptor((ev) => {
@@ -258,14 +359,12 @@
 
             mirrorBtn.addEventListener("click", () => {
                 viewer.setSizeMode("mirror");
-                mirrorBtn.classList.add("active");
-                fitBtn.classList.remove("active");
+                syncModeButtons(pane);
             });
 
             fitBtn.addEventListener("click", () => {
                 viewer.setSizeMode("fit");
-                fitBtn.classList.add("active");
-                mirrorBtn.classList.remove("active");
+                syncModeButtons(pane);
             });
 
             expandBtn.addEventListener("click", () => {
@@ -280,6 +379,48 @@
         const p1 = await mountPane("PTY 1", 80, 24);
         const p2 = await mountPane("PTY 2", 80, 24);
         p1.viewer.focus();
+
+        overlayControls.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+        });
+
+        overlayMirrorBtn.addEventListener("click", () => {
+            if (!expandedPane) {
+                return;
+            }
+            expandedPane.viewer.setSizeMode("mirror");
+            syncModeButtons(expandedPane);
+            expandedPane.viewer.focus();
+        });
+
+        overlayFitBtn.addEventListener("click", () => {
+            if (!expandedPane) {
+                return;
+            }
+            expandedPane.viewer.setSizeMode("fit");
+            syncModeButtons(expandedPane);
+            expandedPane.viewer.focus();
+        });
+
+        overlayRestoreBtn.addEventListener("click", () => {
+            if (!expandedPane) {
+                return;
+            }
+            const pane = expandedPane;
+            pane.viewer.setExpanded(false);
+            pane.viewer.focus();
+        });
+
+        document.getElementById("overlay-esc").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "Escape" }));
+        document.getElementById("overlay-tab").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "Tab" }));
+        document.getElementById("overlay-ctrlc").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "c", ctrl: true }));
+        document.getElementById("overlay-ctrlw").addEventListener("click", () => expandedPane?.viewer.sendKey({ key: "w", ctrl: true }));
+
+        document.querySelector("header").addEventListener("mousedown", (ev) => {
+            if (ev.target.tagName === "BUTTON") {
+                ev.preventDefault();
+            }
+        });
 
         document.getElementById("layout-single").addEventListener("click", (ev) => {
             workspace.classList.add("single");

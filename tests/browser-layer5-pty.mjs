@@ -157,11 +157,54 @@ try {
 
     await session.cdp.eval(`window.__hostPanes[0].viewer.setExpanded(true)`);
     await new Promise((r) => setTimeout(r, 200));
+    const overlayCheck = await session.cdp.eval(`
+        (() => {
+            const bar = document.getElementById("overlay-controls");
+            const restore = document.getElementById("overlay-restore");
+            const rect = restore.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            return {
+                open: bar.matches(":popover-open"),
+                restoreHit: hit === restore,
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+            };
+        })()
+    `);
+    assert.equal(overlayCheck.open, true, "overlay control bar must open when expanded");
+    assert.equal(overlayCheck.restoreHit, true, "Restore button must stack above expanded terminal");
+
+    await session.cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x: overlayCheck.x,
+        y: overlayCheck.y,
+    });
+    await new Promise((r) => setTimeout(r, 180));
     const expandedShot = await session.cdp.send("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync(path.join(artifactDir, "termigan-expanded.png"), Buffer.from(expandedShot.data, "base64"));
 
-    await session.cdp.eval(`window.__hostPanes[0].viewer.setExpanded(false)`);
+    await session.cdp.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        button: "left",
+        clickCount: 1,
+        x: overlayCheck.x,
+        y: overlayCheck.y,
+    });
+    await session.cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        button: "left",
+        clickCount: 1,
+        x: overlayCheck.x,
+        y: overlayCheck.y,
+    });
     await new Promise((r) => setTimeout(r, 200));
+    const afterRestore = await session.cdp.eval(`({
+        expanded: window.__hostPanes[0].viewer.getState().expanded,
+        barOpen: document.getElementById("overlay-controls").matches(":popover-open"),
+    })`);
+    assert.equal(afterRestore.expanded, false, "clicking Restore button must collapse expanded overlay");
+    assert.equal(afterRestore.barOpen, false, "overlay control bar must close after Restore");
+
     await typeString(session.cdp, "echo EXPAND_NO_RECONNECT_OK\n");
     await waitForPaneText(session.cdp, 0, "EXPAND_NO_RECONNECT_OK");
 
