@@ -1,0 +1,69 @@
+PORT ?= 8080
+HOST ?= 127.0.0.1
+
+.DEFAULT_GOAL := help
+
+.PHONY: help install doctor build models fmt fmt-check test-roc test-wasm test-unit test-browser test verify demo clean
+
+help:
+	@printf 'Termigan targets:\n'
+	@printf '  make install       Install missing Roc 0.1.0 and everystate tools and check system deps\n'
+	@printf '  make doctor        Verify all required tools are installed without modifying the system\n'
+	@printf '  make build         Compile platform/host.c and Roc core to dist/termigan.wasm\n'
+	@printf '  make models        Model-check all five TLA+ gateway specs with everystate\n'
+	@printf '  make fmt           Format Roc sources in core/, platform/, and app/\n'
+	@printf '  make fmt-check     Check Roc source formatting\n'
+	@printf '  make test-roc      Run Roc unit tests\n'
+	@printf '  make test-wasm     Build WASM and run Node WASM memory and reflow tests\n'
+	@printf '  make test-unit     Run Node unit tests for viewport and input state machines\n'
+	@printf '  make test-browser  Build WASM and run headless Chromium verification suites\n'
+	@printf '  make test          Run models, formatting check, Roc tests, Node tests, and browser tests\n'
+	@printf '  make verify        Run scripts/verify-all.sh end to end\n'
+	@printf '  make demo          Build WASM and start local PTY demo host on http://$(HOST):$(PORT)\n'
+	@printf '  make clean         Remove generated dist/ and platform/targets/ artifacts\n'
+
+install:
+	@./scripts/install-deps.sh
+
+doctor:
+	@./scripts/install-deps.sh --check
+
+build:
+	@./scripts/build-wasm.sh
+
+models:
+	@./scripts/verify-models.sh
+
+fmt:
+	@roc fmt core platform app
+
+fmt-check:
+	@roc fmt --check core platform app
+
+test-roc:
+	@roc test core/Layer2Tests.roc
+
+test-wasm: build
+	@node tests/layer1.test.mjs
+	@node tests/layer2.test.mjs
+
+test-unit:
+	@node tests/layer3-viewport.test.mjs
+	@node tests/layer4-input.test.mjs
+
+test-browser: build
+	@node tests/browser-layer1.mjs
+	@node tests/browser-layer3.mjs
+	@node tests/browser-layer4.mjs
+	@node tests/browser-layer5-pty.mjs
+
+test: models fmt-check test-roc test-wasm test-unit test-browser
+
+verify:
+	@./scripts/verify-all.sh
+
+demo: build
+	@python3 host/pty-server.py --host $(HOST) --port $(PORT) --root .
+
+clean:
+	@rm -rf dist platform/targets

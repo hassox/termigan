@@ -66,11 +66,12 @@ Required structure:
 
 ## Commands (update as the project solidifies)
 
-- Model check: `scripts/verify-models.sh` (or `everystate .agents/brain/models/<Spec>.tla -config .agents/brain/models/<Spec>.cfg`)
-- Build WASM: `scripts/build-wasm.sh`
-- Run Roc tests: `roc test core/Layer2Tests.roc`
-- Run full verification suite: `scripts/verify-all.sh`
-- Run local PTY demo host: `python3 host/pty-server.py --port 8080 --root .`
+- Install/check deps: `make install` (or `make doctor`)
+- Model check: `make models` (`scripts/verify-models.sh`)
+- Build WASM: `make build` (`scripts/build-wasm.sh`)
+- Run Roc tests: `make test-roc` (`roc test core/Layer2Tests.roc`)
+- Run full test suite: `make test` (or `make verify` / `scripts/verify-all.sh`)
+- Run local PTY demo host: `make demo` (`python3 host/pty-server.py --port 8080 --root .`)
 
 When a command is established, add the exact invocation here and in `status.md`.
 

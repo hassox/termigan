@@ -106,9 +106,24 @@ export class CdpClient {
     }
 }
 
+function resolveChromiumBin() {
+    const candidates = [
+        process.env.CHROMIUM_BIN,
+        "/usr/bin/chromium",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium-browser",
+    ].filter(Boolean);
+    for (const bin of candidates) {
+        if (fs.existsSync(bin)) {
+            return bin;
+        }
+    }
+    throw new Error("No Chromium binary found; set CHROMIUM_BIN");
+}
+
 export async function launchChromium(url, { width = 1000, height = 700 } = {}) {
     const tmpProfile = fs.mkdtempSync("/tmp/termigan-chrome-");
-    const proc = spawn("/usr/bin/chromium", [
+    const proc = spawn(resolveChromiumBin(), [
         "--headless=new",
         "--no-sandbox",
         "--disable-gpu",

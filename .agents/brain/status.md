@@ -4,12 +4,13 @@ Current focus: Final verification, `roc fmt`, Comment Sicko audit, and audit-tra
 
 ## Toolchain commands
 
-- Model check: `scripts/verify-models.sh`
-- Roc format check: `roc fmt --check core platform app`
-- Roc tests: `roc test core/Layer2Tests.roc`
-- Build WASM: `scripts/build-wasm.sh`
-- Full verification suite: `scripts/verify-all.sh`
-- Local PTY demo host: `python3 host/pty-server.py --port 8080 --root .`
+- Install/check deps: `make install` / `make doctor`
+- Model check: `make models`
+- Roc format check: `make fmt-check`
+- Roc tests: `make test-roc`
+- Build WASM: `make build`
+- Full verification suite: `make test` (or `make verify`)
+- Local PTY demo host: `make demo`
 
 ## Open models
 
