@@ -109,8 +109,8 @@ export class CdpClient {
 function resolveChromiumBin() {
     const candidates = [
         process.env.CHROMIUM_BIN,
-        "/usr/bin/chromium",
         "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
     ].filter(Boolean);
     for (const bin of candidates) {
@@ -128,6 +128,12 @@ export async function launchChromium(url, { width = 1000, height = 700 } = {}) {
         "--no-sandbox",
         "--disable-gpu",
         "--disable-dev-shm-usage",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--password-store=basic",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--mute-audio",
         "--remote-debugging-port=0",
         `--user-data-dir=${tmpProfile}`,
         `--window-size=${width},${height}`,
@@ -136,18 +142,43 @@ export async function launchChromium(url, { width = 1000, height = 700 } = {}) {
 
     let stderrBuf = "";
     const wsUrl = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Chromium CDP timeout. stderr:\n${stderrBuf}`)), 15000);
+        let settled = false;
+        const finish = (err, value) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            clearInterval(portPoller);
+            if (err) {
+                proc.kill("SIGKILL");
+                reject(err);
+            } else {
+                resolve(value);
+            }
+        };
+        const timer = setTimeout(() => {
+            finish(new Error(`Chromium CDP timeout. stderr:\n${stderrBuf}`));
+        }, 30000);
+        const portFile = path.join(tmpProfile, "DevToolsActivePort");
+        const portPoller = setInterval(() => {
+            if (!fs.existsSync(portFile)) {
+                return;
+            }
+            const lines = fs.readFileSync(portFile, "utf8").trim().split(/\r?\n/);
+            if (lines.length >= 2 && lines[0] && lines[1]) {
+                finish(null, `ws://127.0.0.1:${lines[0].trim()}${lines[1].trim()}`);
+            }
+        }, 100);
         proc.stderr.on("data", (chunk) => {
             stderrBuf += chunk.toString();
             const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
             if (m) {
-                clearTimeout(timer);
-                resolve(m[1]);
+                finish(null, m[1]);
             }
         });
         proc.on("exit", (code) => {
-            clearTimeout(timer);
-            reject(new Error(`Chromium exited early with code ${code}: ${stderrBuf}`));
+            finish(new Error(`Chromium exited early with code ${code}: ${stderrBuf}`));
         });
     });
 

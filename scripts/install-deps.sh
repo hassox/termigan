@@ -16,7 +16,7 @@ find_chromium() {
         printf '%s\n' "${CHROMIUM_BIN}"
         return 0
     fi
-    for candidate in chromium google-chrome chromium-browser; do
+    for candidate in google-chrome chromium chromium-browser; do
         if command -v "${candidate}" >/dev/null 2>&1; then
             command -v "${candidate}"
             return 0
