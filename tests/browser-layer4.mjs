@@ -136,6 +136,23 @@ try {
     assert.equal(selectionAndIsolation.s2.focused, true);
     assert.deepEqual(selectionAndIsolation.l2, [[27, 91, 65]], "v2 appCursorKeys must remain false independently of v1");
     assert.deepEqual(selectionAndIsolation.focusEvents, ["v1:focus", "v1:blur", "v2:focus"]);
+    const defaultUrlCheck = await session.cdp.eval(`
+        (async () => {
+            const { createTermiganViewer } = await import("./termigan.js");
+            const host = document.createElement("div");
+            host.style.width = "320px";
+            host.style.height = "160px";
+            document.body.appendChild(host);
+            const v = await createTermiganViewer(host);
+            v.write("default-wasm-ok");
+            const state = v.getState();
+            v.dispose();
+            host.remove();
+            return state;
+        })()
+    `);
+    assert.equal(defaultUrlCheck.cols, 80);
+    assert.equal(defaultUrlCheck.rows, 24);
     assert.equal(errors.length, 0, `page exceptions: ${errors.join("; ")}`);
 
     console.log("Layer 4 Chromium verification passed:", {
@@ -143,6 +160,7 @@ try {
         v1Mode: selectionAndIsolation.s1.sizeMode,
         v2Mode: selectionAndIsolation.s2.sizeMode,
         focusTrail: selectionAndIsolation.focusEvents,
+        defaultWasmResolved: `${defaultUrlCheck.cols}x${defaultUrlCheck.rows}`,
     });
 } finally {
     await session.close();

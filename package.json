@@ -1,0 +1,59 @@
+{
+	"name": "termigan",
+	"version": "0.1.0",
+	"description": "Standalone browser terminal viewer with a pure Roc WebAssembly VT core",
+	"type": "module",
+	"main": "./web/termigan.js",
+	"module": "./web/termigan.js",
+	"types": "./types/index.d.ts",
+	"sideEffects": [
+		"./web/termigan.js"
+	],
+	"exports": {
+		".": {
+			"types": "./types/index.d.ts",
+			"import": "./web/termigan.js"
+		},
+		"./wasm": "./dist/termigan.wasm"
+	},
+	"files": [
+		"dist/termigan.wasm",
+		"web/termigan.js",
+		"web/wasm-bridge.js",
+		"web/canvas-renderer.js",
+		"web/viewport-controller.js",
+		"web/input-controller.js",
+		"types/index.d.ts",
+		"assets/logo.svg",
+		"README.md",
+		"docs/api.md",
+		"docs/architecture.md"
+	],
+	"keywords": [
+		"terminal",
+		"vt100",
+		"ansi",
+		"wasm",
+		"webassembly",
+		"roc",
+		"canvas",
+		"pty"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hassox/termigan.git"
+	},
+	"homepage": "https://github.com/hassox/termigan#readme",
+	"bugs": {
+		"url": "https://github.com/hassox/termigan/issues"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "./scripts/build-wasm.sh",
+		"prepack": "./scripts/build-wasm.sh >&2",
+		"pack:check": "npm pack --dry-run",
+		"test": "make test"
+	}
+}

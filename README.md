@@ -15,7 +15,17 @@ Browser terminal widgets often embed layout rules, resize observers that fight h
 - **Full-window expansion without reconnects.** Call `setExpanded(true)` to promote the live viewer root into the browser's CSS Top Layer using HTML Popover. The WebAssembly instance and DOM element stay mounted, so your session keeps its byte stream, scrollback history, and focus with zero dropped bytes or reconnects.
 - **Host-first key routing.** Pass `shouldHandleKey` in options or call `setKeyInterceptor` to claim leader keys and app shortcuts before Termigan encodes a `keydown` event. Call `sendKey` from host chords or buttons to inject mode-aware VT bytes (including browser-reserved chords like `Ctrl+W`) even when the terminal lacks focus.
 
-## Quick start
+## Install
+
+Install the npm package when embedding Termigan in a web app:
+
+```sh
+npm install termigan
+```
+
+The package ships the browser ES modules, TypeScript declarations, and the prebuilt `dist/termigan.wasm` binary. `createTermiganViewer` resolves `dist/termigan.wasm` relative to `web/termigan.js` through `import.meta.url`, so callers can omit `wasmUrl` in bundlers such as Vite, esbuild, Rollup, and Webpack 5 or pass a custom `wasmUrl` when hosting the binary on a CDN.
+
+## Local development
 
 Check your local toolchain and install Roc `0.1.0` or `everystate` if absent:
 
@@ -39,17 +49,23 @@ Run the formal models, Roc format check, Roc tests, Node WebAssembly and state t
 make test
 ```
 
+Build and verify the npm package tarball locally:
+
+```sh
+make test-pack
+make pack
+```
+
 ## Caller's side
 
-Import `createTermiganViewer` from [web/termigan.js](web/termigan.js), mount it inside any sized container element, and wire your transport and shortcut callbacks:
+Import `createTermiganViewer` from `"termigan"` (or directly from [web/termigan.js](web/termigan.js)), mount it inside any sized container element, and wire your transport and shortcut callbacks:
 
 ```js
-import { createTermiganViewer } from "./web/termigan.js";
+import { createTermiganViewer } from "termigan";
 
 const container = document.getElementById("terminal-pane");
 
 const viewer = await createTermiganViewer(container, {
-	wasmUrl: "./dist/termigan.wasm",
 	cols: 80,
 	rows: 24,
 	scrollbackCap: 10000,

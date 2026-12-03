@@ -4,6 +4,7 @@ import { ViewportController } from "./viewport-controller.js";
 import { InputController } from "./input-controller.js";
 
 const textEncoder = new TextEncoder();
+const DEFAULT_WASM_URL = new URL("../dist/termigan.wasm", import.meta.url);
 
 function detectMac() {
     if (typeof navigator === "undefined") {
@@ -14,7 +15,7 @@ function detectMac() {
 }
 
 export async function createTermiganViewer(container, options = {}) {
-    const wasmUrl = options.wasmUrl || "../dist/termigan.wasm";
+    const wasmUrl = options.wasmUrl || DEFAULT_WASM_URL;
     const initialCols = Math.max(1, (options.cols || 80) | 0);
     const initialRows = Math.max(2, (options.rows || 24) | 0);
     const scrollbackCap = options.scrollbackCap ?? 10000;
@@ -834,7 +835,7 @@ export class TermiganViewerElement extends HTMLElement {
         if (!this._readyPromise) {
             this.style.display = this.style.display || "block";
             this.style.overflow = "hidden";
-            const wasmUrl = this.getAttribute("wasm-url") || "../dist/termigan.wasm";
+            const wasmUrl = this.getAttribute("wasm-url") || DEFAULT_WASM_URL;
             const cols = Number(this.getAttribute("cols")) || 80;
             const rows = Number(this.getAttribute("rows")) || 24;
             const fontSize = Number(this.getAttribute("font-size")) || 13;

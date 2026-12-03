@@ -3,7 +3,7 @@ HOST ?= 127.0.0.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install doctor build models fmt fmt-check test-roc test-wasm test-unit test-browser test verify demo clean
+.PHONY: help install doctor build models fmt fmt-check test-roc test-wasm test-unit test-browser test-pack test verify pack demo clean
 
 help:
 	@printf 'Termigan targets:\n'
@@ -17,8 +17,10 @@ help:
 	@printf '  make test-wasm     Build WASM and run Node WASM memory and reflow tests\n'
 	@printf '  make test-unit     Run Node unit tests for viewport and input state machines\n'
 	@printf '  make test-browser  Build WASM and run headless Chromium verification suites\n'
+	@printf '  make test-pack     Build npm tarball in a temp dir and verify packaged files and WASM\n'
 	@printf '  make test          Run models, formatting check, Roc tests, Node tests, and browser tests\n'
 	@printf '  make verify        Run scripts/verify-all.sh end to end\n'
+	@printf '  make pack          Build dist/termigan.wasm and create the npm tarball locally\n'
 	@printf '  make demo          Build WASM and start local PTY demo host on http://$(HOST):$(PORT)\n'
 	@printf '  make clean         Remove generated dist/ and platform/targets/ artifacts\n'
 
@@ -57,10 +59,16 @@ test-browser: build
 	@node tests/browser-layer4.mjs
 	@node tests/browser-layer5-pty.mjs
 
+test-pack:
+	@node tests/pack.test.mjs
+
 test: models fmt-check test-roc test-wasm test-unit test-browser
 
 verify:
 	@./scripts/verify-all.sh
+
+pack:
+	@npm pack
 
 demo: build
 	@python3 host/pty-server.py --host $(HOST) --port $(PORT) --root .

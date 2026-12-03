@@ -1,6 +1,6 @@
 # Termigan API reference
 
-The browser API is exported from [web/termigan.js](../web/termigan.js). That module exports `createTermiganViewer` and `TermiganViewerElement` and registers the `<termigan-viewer>` custom element when `customElements` is available.
+The browser API is exported from `"termigan"` ([web/termigan.js](../web/termigan.js)), with TypeScript declarations in [types/index.d.ts](../types/index.d.ts). That module exports `createTermiganViewer` and `TermiganViewerElement` and registers the `<termigan-viewer>` custom element when `customElements` is available. The package also exports `"termigan/wasm"` pointing to `dist/termigan.wasm`.
 
 ## createTermiganViewer(container, options)
 
@@ -21,7 +21,7 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 
 | Option | Type | Default | Behavior |
 |---|---|---|---|
-| `wasmUrl` | `string`, `WebAssembly.Module`, `Uint8Array`, or `ArrayBuffer` | `"../dist/termigan.wasm"` | WebAssembly binary source passed to `WasmTerminalEngine.create`. URL strings are fetched, compiled once, and cached in memory. |
+| `wasmUrl` | `string`, `URL`, `WebAssembly.Module`, `Uint8Array`, or `ArrayBuffer` | `new URL("../dist/termigan.wasm", import.meta.url)` | WebAssembly binary source passed to `WasmTerminalEngine.create`. Resolves relative to `web/termigan.js` when omitted. URL strings and `URL` objects are fetched, compiled once, and cached in memory. |
 | `cols` | `number` | `80` | Initial remote column count. Falsy values resolve to `80`. Truncated to integer and clamped to at least `1`. |
 | `rows` | `number` | `24` | Initial remote row count. Falsy values resolve to `24`. Truncated to integer and clamped to at least `2`. |
 | `scrollbackCap` | `number` | `10000` | Maximum lines retained in normal-screen scrollback. Uses nullish coalescing so `0` disables scrollback retention. |
@@ -245,7 +245,7 @@ Registers `fn(title)` to run at frame flush when an OSC `0` or OSC `2` sequence 
 
 | Attribute | Option mapped | Default | Parsing |
 |---|---|---|---|
-| `wasm-url` | `wasmUrl` | `"../dist/termigan.wasm"` | Raw attribute value, or default when absent or empty. |
+| `wasm-url` | `wasmUrl` | `new URL("../dist/termigan.wasm", import.meta.url)` | Raw attribute value, or default resolved relative to `web/termigan.js` when absent or empty. |
 | `cols` | `cols` | `80` | `Number(attr) \|\| 80` |
 | `rows` | `rows` | `24` | `Number(attr) \|\| 24` |
 | `font-size` | `fontSize` | `13` | `Number(attr) \|\| 13` |
@@ -259,9 +259,9 @@ Returns the `Promise` started by `connectedCallback()`. The promise resolves to 
 ### Example
 
 ```html
-<termigan-viewer id="pane" wasm-url="../dist/termigan.wasm" cols="80" rows="24" font-size="13"></termigan-viewer>
+<termigan-viewer id="pane" cols="80" rows="24" font-size="13"></termigan-viewer>
 <script type="module">
-	import "../web/termigan.js";
+	import "termigan";
 
 	const el = document.getElementById("pane");
 	const viewer = await el.ready();

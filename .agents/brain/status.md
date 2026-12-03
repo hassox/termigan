@@ -1,6 +1,6 @@
 # Status
 
-Current focus: Final verification, `roc fmt`, Comment Sicko audit, and audit-trail review across Layers 1 through 5.
+Current focus: npm package and GitHub Actions CI/Release setup complete and ready for push and release tagging.
 
 ## Toolchain commands
 
@@ -10,6 +10,8 @@ Current focus: Final verification, `roc fmt`, Comment Sicko audit, and audit-tra
 - Roc tests: `make test-roc`
 - Build WASM: `make build`
 - Full verification suite: `make test` (or `make verify`)
+- Verify npm bundle: `make test-pack`
+- Build local npm tarball: `make pack`
 - Local PTY demo host: `make demo`
 
 ## Open models
