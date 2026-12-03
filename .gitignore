@@ -2,3 +2,4 @@ dist/
 platform/targets/
 decisions.tsv
 *.png
+!assets/*.png
