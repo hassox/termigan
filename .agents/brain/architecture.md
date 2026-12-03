@@ -5,6 +5,9 @@
 ```
 Host Page (Layout, Backend Transport, Shortcut Policy, Ownership Policy)
     |
+    | Optional Transport Adapters (e.g. G6: web/pty-socket.js)
+    |   (talks strictly to Gateway 5 public viewer API)
+    v
     | Gateway 5: Host <-> Viewer API (web/termigan.js)
     v
 Browser Shell (web/)
@@ -35,3 +38,4 @@ Roc 0.1.0 Pure VT Core (core/)
 | G3: WASM Memory Bridge | JS shell <-> C WASM allocator <-> Roc `Box(Terminal)` | Single-owner handle lifecycle, zero use-after-dispose, zero leaks at quiescence, instance isolation | `.agents/brain/models/WasmMemoryBridge.tla` |
 | G4: Viewport Display | Host controls + ResizeObserver + wheel + output -> render transform & scroll offset | `mirror` never emits `onResize`, `expanded` never reconnects, valid scrollback pinning, zero outer scrollbars | `.agents/brain/models/ViewportDisplay.tla` |
 | G5: Input Routing | DOM focus/IME/keydown/paste/copy + `shouldHandleKey` + `sendKey` -> `onInput(bytes)` | Unfocused never captures, host interceptor runs before encoding, IME blocks keydown, mode-aware `sendKey` | `.agents/brain/models/InputRouting.tla` |
+| G6: PTY Socket Bridge | Host `WebSocket` <-> public `TermiganViewer` API (`web/pty-socket.js`) | Non-destructive listeners, `send` only when attached and `OPEN`, read-only never sends, zero viewer/socket effects after idempotent `detach()`, never closes host socket | `.agents/brain/models/PtySocketBridge.tla` |

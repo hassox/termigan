@@ -21,6 +21,7 @@ try {
         "web/canvas-renderer.js",
         "web/viewport-controller.js",
         "web/input-controller.js",
+        "web/pty-socket.js",
         "types/index.d.ts",
         "assets/logo.svg",
         "README.md",
@@ -46,6 +47,8 @@ try {
 
     const pkgDir = path.join(extractDir, "package");
     const bridgeMod = await import(`file://${path.join(pkgDir, "web/wasm-bridge.js")}`);
+    const ptySocketMod = await import(`file://${path.join(pkgDir, "web/pty-socket.js")}`);
+    assert.equal(typeof ptySocketMod.attachPtySocket, "function");
     const resolvedWasmUrl = new URL("../dist/termigan.wasm", `file://${path.join(pkgDir, "web/termigan.js")}`);
     const wasmBytes = fs.readFileSync(resolvedWasmUrl);
     const engine = await bridgeMod.WasmTerminalEngine.create(wasmBytes, { cols: 20, rows: 4, scrollbackCap: 10 });

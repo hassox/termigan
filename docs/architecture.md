@@ -88,7 +88,7 @@ Instead, `FrameCodec.encode_frame` writes one compact little-endian byte array p
 
 ## Formally verified gateway models
 
-Termigan models every component boundary as a state chart and verifies it in TLA+ with `everystate` before implementation crosses the boundary. All five formal models, their `.cfg` configurations, and their Mermaid state charts live in [.agents/brain/models/](../.agents/brain/models/state-charts.md). The verification summary from `everystate 0.4.6` lives in [.agents/brain/verification/models-2026-12-02.md](../.agents/brain/verification/models-2026-12-02.md).
+Termigan models every component boundary as a state chart and verifies it in TLA+ with `everystate` before implementation crosses the boundary. All six formal models, their `.cfg` configurations, and their state charts live in [.agents/brain/models/](../.agents/brain/models/state-charts.md) and [PtySocketBridge.md](../.agents/brain/models/PtySocketBridge.md). The verification summaries from `everystate 0.4.6` live in [models-2026-12-02.md](../.agents/brain/verification/models-2026-12-02.md) and [pty-socket-bridge-2026-12-02.md](../.agents/brain/verification/pty-socket-bridge-2026-12-02.md).
 
 | Gateway | TLA+ model | Generated states | Distinct states | Max depth | Checked invariants |
 |---|---|---:|---:|---:|---|
@@ -97,5 +97,6 @@ Termigan models every component boundary as a state chart and verifies it in TLA
 | Gateway 3, WASM memory bridge | [.agents/brain/models/WasmMemoryBridge.tla](../.agents/brain/models/WasmMemoryBridge.tla) | 577 | 144 | 9 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose` |
 | Gateway 4, Viewport display | [.agents/brain/models/ViewportDisplay.tla](../.agents/brain/models/ViewportDisplay.tla) | 13,159 | 1,548 | 14 | `TypeOK`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll` |
 | Gateway 5, Input routing | [.agents/brain/models/InputRouting.tla](../.agents/brain/models/InputRouting.tla) | 5,052 | 401 | 8 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode` |
+| Gateway 6, PTY socket bridge | [.agents/brain/models/PtySocketBridge.tla](../.agents/brain/models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
 
-Run all five model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).
+Run all six model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).

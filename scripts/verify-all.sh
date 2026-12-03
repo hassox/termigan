@@ -9,6 +9,7 @@ node tests/layer1.test.mjs
 node tests/layer2.test.mjs
 node tests/layer3-viewport.test.mjs
 node tests/layer4-input.test.mjs
+node tests/pty-socket.test.mjs
 node tests/browser-layer1.mjs
 node tests/browser-layer3.mjs
 node tests/browser-layer4.mjs

@@ -23,6 +23,7 @@
 		"web/canvas-renderer.js",
 		"web/viewport-controller.js",
 		"web/input-controller.js",
+		"web/pty-socket.js",
 		"types/index.d.ts",
 		"assets/logo.svg",
 		"README.md",

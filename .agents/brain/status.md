@@ -1,6 +1,6 @@
 # Status
 
-Current focus: npm package and GitHub Actions CI/Release setup complete and ready for push and release tagging.
+Current focus: Gateway G6 (`attachPtySocket`) modeled, verified, implemented, and adopted in the demo host and documentation.
 
 ## Toolchain commands
 
@@ -16,7 +16,7 @@ Current focus: npm package and GitHub Actions CI/Release setup complete and read
 
 ## Open models
 
-None. All 5 gateway models pass under `everystate 0.4.6`.
+None. All 6 gateway models pass under `everystate 0.4.6`.
 
 ## Completed layers
 

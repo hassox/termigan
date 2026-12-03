@@ -1,6 +1,6 @@
 # Termigan API reference
 
-The browser API is exported from `"termigan"` ([web/termigan.js](../web/termigan.js)), with TypeScript declarations in [types/index.d.ts](../types/index.d.ts). That module exports `createTermiganViewer` and `TermiganViewerElement` and registers the `<termigan-viewer>` custom element when `customElements` is available. The package also exports `"termigan/wasm"` pointing to `dist/termigan.wasm`.
+The browser API is exported from `"termigan"` ([web/termigan.js](../web/termigan.js)), with TypeScript declarations in [types/index.d.ts](../types/index.d.ts). That module exports `createTermiganViewer`, `attachPtySocket`, and `TermiganViewerElement`, and registers the `<termigan-viewer>` custom element when `customElements` is available. The package also exports `"termigan/wasm"` pointing to `dist/termigan.wasm`.
 
 ## createTermiganViewer(container, options)
 
@@ -234,6 +234,30 @@ Registers `fn(expanded)` to run when `setExpanded(expanded)` changes the expande
 Registers `fn(title)` to run at frame flush when an OSC `0` or OSC `2` sequence changes the terminal title sequence counter. Receives the UTF-8 title `string`.
 
 - **Returns.** Unsubscribe function.
+
+## attachPtySocket(viewer, socket, options)
+
+```js
+const detach = attachPtySocket(viewer, socket, options);
+```
+
+Optional transport adapter in [web/pty-socket.js](../web/pty-socket.js) (re-exported from `"termigan"`). Connects a host-owned `WebSocket` (or compatible socket object) to the viewer's public API (`write`, `setRemoteSize`, `onInput`, `onResize`) without touching `createTermiganViewer` or taking ownership of socket lifecycle events.
+
+### Behavior
+
+- Sets `socket.binaryType = "arraybuffer"` when writable.
+- Registers its listener via `socket.addEventListener("message", ...)` and never overwrites `socket.onmessage`, leaving host listeners on `open`, `message`, `close`, and `error` intact.
+- By default, binary frames (`ArrayBuffer`, `ArrayBufferView`, or `Blob`) forward to `viewer.write(...)`. String frames that parse as JSON `{ type: "size", cols, rows }` with positive finite numbers forward to `viewer.setRemoteSize(cols, rows)`. Other string frames forward to `viewer.write(data)`.
+- Forwards `viewer.onInput(bytes)` to `socket.send(bytes)` and `viewer.onResize(cols, rows)` to `socket.send(encodeResize(cols, rows))` only while attached and `socket.readyState === OPEN`.
+- Returns an idempotent `detach()` function that removes the `message`, `onInput`, and `onResize` listeners. `detach()` never calls `socket.close()`, and drops any in-flight `Blob` reads that resolve after detachment.
+
+### Options
+
+| Option | Type | Default | Behavior |
+|---|---|---|---|
+| `bidirectional` | `boolean` | `true` | When `false`, skips `onInput` and `onResize` subscriptions so the viewer is read-only and never calls `socket.send`. |
+| `decodeMessage` | `(data: unknown) => { type: "output", bytes } \| { type: "size", cols, rows } \| null \| undefined` | Default PTY decoder | Overrides inbound message decoding for custom protocols such as `ttyd` or Kubernetes exec. |
+| `encodeResize` | `((cols: number, rows: number) => frame) \| null` | `(cols, rows) => JSON.stringify({ type: "resize", cols, rows })` | Encodes outbound `onResize` frames. Pass `null` to disable outbound resize messages. |
 
 ## Custom element `<termigan-viewer>`
 

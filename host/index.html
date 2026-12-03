@@ -360,7 +360,7 @@
         <button id="overlay-restore" class="restore-btn" title="Restore inline (Ctrl+Shift+E)">Restore</button>
     </div>
     <script type="module">
-        import { createTermiganViewer } from "../web/termigan.js";
+        import { createTermiganViewer, attachPtySocket } from "../web/termigan.js";
 
         const workspace = document.getElementById("workspace");
         const tabListEl = document.getElementById("tab-list");
@@ -829,7 +829,7 @@
 
             const proto = location.protocol === "https:" ? "wss:" : "ws:";
             const ws = new WebSocket(`${proto}//${location.host}/ws/pty?cols=${initCols}&rows=${initRows}`);
-            ws.binaryType = "arraybuffer";
+            const detachSocket = attachPtySocket(viewer, ws);
 
             const readyPromise = new Promise((resolve) => {
                 ws.addEventListener("open", () => resolve(true), { once: true });
@@ -843,6 +843,7 @@
                 slot,
                 viewer,
                 ws,
+                detachSocket,
                 readyPromise,
                 titleEl,
                 mirrorBtn,
@@ -850,29 +851,6 @@
                 expandBtn,
                 closeBtn,
             };
-
-            ws.addEventListener("message", (ev) => {
-                if (typeof ev.data === "string") {
-                    const msg = JSON.parse(ev.data);
-                    if (msg.type === "size") {
-                        viewer.setRemoteSize(msg.cols, msg.rows);
-                    }
-                    return;
-                }
-                viewer.write(new Uint8Array(ev.data));
-            });
-
-            viewer.onInput((bytes) => {
-                if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(bytes);
-                }
-            });
-
-            viewer.onResize((cols, rows) => {
-                if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({ type: "resize", cols, rows }));
-                }
-            });
 
             viewer.onFocus(() => {
                 if (tab.lastActivePane && tab.lastActivePane !== pane) {
@@ -982,6 +960,9 @@
                 pane.viewer.setExpanded(false);
                 expandedPane = null;
                 syncOverlayControls();
+            }
+            if (pane.detachSocket) {
+                pane.detachSocket();
             }
             try {
                 pane.ws.close();

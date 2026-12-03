@@ -2,6 +2,7 @@ import { WasmTerminalEngine, encodeModifiers } from "./wasm-bridge.js";
 import { CanvasRenderer, DEFAULT_THEME } from "./canvas-renderer.js";
 import { ViewportController } from "./viewport-controller.js";
 import { InputController } from "./input-controller.js";
+export { attachPtySocket } from "./pty-socket.js";
 
 const textEncoder = new TextEncoder();
 const DEFAULT_WASM_URL = new URL("../dist/termigan.wasm", import.meta.url);

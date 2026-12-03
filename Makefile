@@ -10,7 +10,7 @@ help:
 	@printf '  make install       Install missing Roc 0.1.0 and everystate tools and check system deps\n'
 	@printf '  make doctor        Verify all required tools are installed without modifying the system\n'
 	@printf '  make build         Compile platform/host.c and Roc core to dist/termigan.wasm\n'
-	@printf '  make models        Model-check all five TLA+ gateway specs with everystate\n'
+	@printf '  make models        Model-check all six TLA+ gateway specs with everystate\n'
 	@printf '  make fmt           Format Roc sources in core/, platform/, and app/\n'
 	@printf '  make fmt-check     Check Roc source formatting\n'
 	@printf '  make test-roc      Run Roc unit tests\n'
@@ -52,6 +52,7 @@ test-wasm: build
 test-unit:
 	@node tests/layer3-viewport.test.mjs
 	@node tests/layer4-input.test.mjs
+	@node tests/pty-socket.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs

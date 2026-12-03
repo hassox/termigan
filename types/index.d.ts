@@ -55,6 +55,33 @@ export interface TermiganState {
 
 export type TermiganUnsubscribe = () => boolean;
 
+export type TermiganDetach = () => void;
+
+export type TermiganPtyMessage =
+	| { type: "output"; bytes: string | Uint8Array | ArrayBuffer | ArrayLike<number> }
+	| { type: "size"; cols: number; rows: number };
+
+export interface TermiganPtySocket {
+	readonly readyState: number;
+	readonly OPEN?: number;
+	binaryType?: string;
+	addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+	removeEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+	send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void;
+}
+
+export interface TermiganPtySocketOptions {
+	bidirectional?: boolean;
+	decodeMessage?: (data: unknown) => TermiganPtyMessage | null | undefined;
+	encodeResize?: ((cols: number, rows: number) => string | ArrayBufferLike | ArrayBufferView | null | undefined) | null;
+}
+
+export function attachPtySocket(
+	viewer: Pick<TermiganViewer, "write" | "setRemoteSize" | "onInput" | "onResize">,
+	socket: TermiganPtySocket,
+	options?: TermiganPtySocketOptions,
+): TermiganDetach;
+
 export interface TermiganViewer {
 	readonly element: HTMLDivElement;
 	write(bytes: string | Uint8Array | ArrayBuffer | ArrayLike<number>): void;
