@@ -1,6 +1,6 @@
 # Termigan architecture
 
-Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 117,266 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
+Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 114,581 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
 
 ## Four-layer boundary
 
@@ -19,17 +19,20 @@ Browser Shell (web/)
     |
     |  17 exported term_* functions over WASM linear memory
     v
-C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc)
+C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platform/glue_c_abi.roc)
+    |-- roc glue generated ABI header (platform/targets/wasm32/roc_abi.h)
     |-- coalescing free-list allocator (roc_alloc, roc_realloc, roc_dealloc)
     |-- 64-slot Box(Terminal) handle table and List(U8) staging buffers
     |
     |  Box(Terminal) ownership transfer into pure functions
     v
 Pure Roc VT Engine (app/main.roc, core/)
-    |-- core/Parser.roc             bounded UTF-8, CSI, ESC, and OSC parser
-    |-- core/Terminal.roc           normal and alternate screens, scrollback, text extraction
+    |-- core/Parser.roc             opaque bounded UTF-8, CSI, ESC, and OSC parser
+    |-- core/Terminal.roc           opaque normal and alternate screens, scrollback, text extraction
+    |-- core/Codepoint.roc          cell width, DEC special graphics, and UTF-8 encoding
+    |-- core/Style.roc              SGR attribute/color parsing and bit flags
     |-- core/Reflow.roc             logical line unwrap and rewrap across resize
-    |-- core/Modes.roc              DEC private modes, cursor, mouse, bracketed paste
+    |-- core/Modes.roc              DEC private modes modeled as closed tag unions
     |-- core/KeyEncoder.roc         mode-aware key, paste, mouse, and wheel encoders
     |-- core/FrameCodec.roc         binary dirty-row frame projection
 ```
@@ -52,7 +55,7 @@ The modules in `web/` translate between browser DOM events and binary engine buf
 
 The WebAssembly binary declares zero host imports and links [platform/host.c](../platform/host.c) with the Roc `0.1.0` object generated from [platform/main.roc](../platform/main.roc) and [app/main.roc](../app/main.roc).
 
-[platform/host.c](../platform/host.c) compiles with `clang --target=wasm32 -Os -fno-builtin`. It implements a coalescing free-list heap from `__heap_base` onward with 16-byte minimum alignment and 3-argument `roc_realloc(ptr, new_size, alignment)`. The heap grows linear memory in blocks of at least four 64-KiB pages and tracks live allocated bytes for `term_live_bytes()`. A fixed 64-slot handle table stores active terminals and returns handles `1` through `64`.
+[platform/host.c](../platform/host.c) compiles with `clang --target=wasm32 -Os -fno-builtin` after `roc glue platform/glue_c_abi.roc platform/targets/wasm32 platform/main.roc` generates `platform/targets/wasm32/roc_abi.h` from the compiler's `AbiLayout`. That generated header supplies `RocList`, `StateAndBytes` in Roc's field order, compile-time `_Static_assert` checks on every size, alignment, and field offset, and all 15 `extern roc_*` prototypes. The C host implements a coalescing free-list heap from `__heap_base` onward with 16-byte minimum alignment and 3-argument `roc_realloc(ptr, new_size, alignment)`, grows linear memory in blocks of at least four 64-KiB pages, tracks live allocated bytes for `term_live_bytes()`, traps on out-of-range staged input lengths, and stores up to 64 active terminal handles (`1` through `64`).
 
 ### Pure Roc VT engine
 

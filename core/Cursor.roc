@@ -5,8 +5,8 @@ Cursor := {
 }.{
 	is_eq : _
 
-	origin : () -> Cursor
-	origin = || Cursor.{
+	origin : Cursor
+	origin = Cursor.{
 		row: 0,
 		col: 0,
 		pending_wrap: False,

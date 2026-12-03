@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include "targets/wasm32/roc_abi.h"
 
 extern unsigned char __heap_base;
 
@@ -9,17 +10,6 @@ typedef struct BlockHeader {
     struct BlockHeader *next;
     struct BlockHeader *prev;
 } BlockHeader;
-
-typedef struct {
-    uint8_t *ptr;
-    uint32_t len;
-    uint32_t cap;
-} RocList;
-
-typedef struct {
-    RocList out;
-    void *state;
-} StateAndBytes;
 
 static BlockHeader *heap_head = NULL;
 static BlockHeader *heap_tail = NULL;
@@ -192,22 +182,6 @@ void roc_dbg(const char *msg, uint32_t len) {
     (void)len;
 }
 
-extern void roc_alloc_bytes(RocList *out, uint32_t n);
-extern uint32_t roc_free_bytes(RocList *b);
-extern void *roc_create(uint32_t cols, uint32_t rows, uint32_t sb);
-extern uint32_t roc_destroy(void *st);
-extern void *roc_reset(void *st);
-extern void *roc_write(void *st, RocList *bytes);
-extern void *roc_resize(void *st, uint32_t cols, uint32_t rows);
-extern void roc_render(StateAndBytes *res, void *st, uint32_t offset, uint8_t force_full);
-extern void roc_encode_key(StateAndBytes *res, void *st, RocList *key_utf8, uint8_t mods);
-extern void roc_encode_paste(StateAndBytes *res, void *st, RocList *bytes);
-extern void roc_encode_wheel(StateAndBytes *res, void *st, int32_t delta, uint32_t col, uint32_t row);
-extern void roc_encode_mouse(StateAndBytes *res, void *st, uint8_t button, uint32_t col, uint32_t row, uint8_t event_kind, uint8_t mods);
-extern void roc_take_replies(StateAndBytes *res, void *st);
-extern void roc_get_title(StateAndBytes *res, void *st);
-extern void roc_get_text(StateAndBytes *res, void *st, uint32_t sr, uint32_t sc, uint32_t er, uint32_t ec);
-
 #define MAX_HANDLES 64u
 
 static void *handles[MAX_HANDLES];
@@ -275,23 +249,32 @@ uint32_t term_alloc_in(uint32_t len) {
     return (uint32_t)(uintptr_t)staged_in.ptr;
 }
 
-void term_write(uint32_t handle, uint32_t len) {
-    if (!valid_handle(handle)) {
-        clear_in();
-        return;
-    }
+static RocList take_staged_in(uint32_t len) {
     if (!has_staged_in) {
+        if (len != 0u) {
+            __builtin_trap();
+        }
         roc_alloc_bytes(&staged_in, 0u);
         has_staged_in = 1u;
     }
-    if (len <= staged_in.len) {
-        staged_in.len = len;
+    if (len > staged_in.len) {
+        __builtin_trap();
     }
+    staged_in.len = len;
     RocList arg = staged_in;
     staged_in.ptr = NULL;
     staged_in.len = 0u;
     staged_in.cap = 0u;
     has_staged_in = 0u;
+    return arg;
+}
+
+void term_write(uint32_t handle, uint32_t len) {
+    if (!valid_handle(handle)) {
+        clear_in();
+        return;
+    }
+    RocList arg = take_staged_in(len);
     handles[handle - 1u] = roc_write(handles[handle - 1u], &arg);
 }
 
@@ -325,18 +308,7 @@ uint32_t term_encode_key(uint32_t handle, uint32_t key_len, uint32_t mods) {
         clear_in();
         return 0u;
     }
-    if (!has_staged_in) {
-        roc_alloc_bytes(&staged_in, 0u);
-        has_staged_in = 1u;
-    }
-    if (key_len <= staged_in.len) {
-        staged_in.len = key_len;
-    }
-    RocList arg = staged_in;
-    staged_in.ptr = NULL;
-    staged_in.len = 0u;
-    staged_in.cap = 0u;
-    has_staged_in = 0u;
+    RocList arg = take_staged_in(key_len);
     StateAndBytes res;
     roc_encode_key(&res, handles[handle - 1u], &arg, (uint8_t)mods);
     return store_result(handle, &res);
@@ -348,18 +320,7 @@ uint32_t term_encode_paste(uint32_t handle, uint32_t len) {
         clear_in();
         return 0u;
     }
-    if (!has_staged_in) {
-        roc_alloc_bytes(&staged_in, 0u);
-        has_staged_in = 1u;
-    }
-    if (len <= staged_in.len) {
-        staged_in.len = len;
-    }
-    RocList arg = staged_in;
-    staged_in.ptr = NULL;
-    staged_in.len = 0u;
-    staged_in.cap = 0u;
-    has_staged_in = 0u;
+    RocList arg = take_staged_in(len);
     StateAndBytes res;
     roc_encode_paste(&res, handles[handle - 1u], &arg);
     return store_result(handle, &res);

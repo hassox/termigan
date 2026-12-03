@@ -1,6 +1,7 @@
 package
 	[
 		Cell,
+		Codepoint,
 		Color,
 		Cursor,
 		FrameCodec,

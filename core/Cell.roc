@@ -10,9 +10,9 @@ Cell := {
 }.{
 	is_eq : _
 
-	blank : () -> Cell
-	blank = || Cell.{
-		cp: 32,
+	blank : Cell
+	blank = Cell.{
+		cp: ' ',
 		fg: Color.Default,
 		bg: Color.Default,
 		attrs: 0,
@@ -21,15 +21,15 @@ Cell := {
 
 	blank_with_bg : Color -> Cell
 	blank_with_bg = |bg| Cell.{
-		cp: 32,
+		cp: ' ',
 		fg: Color.Default,
 		bg,
 		attrs: 0,
 		width: 1,
 	}
 
-	from_style : U32, Style, U8 -> Cell
-	from_style = |cp, style, width| Cell.{
+	from_style : { cp : U32, style : Style, width : U8 } -> Cell
+	from_style = |{ cp, style, width }| Cell.{
 		cp,
 		fg: style.fg,
 		bg: style.bg,

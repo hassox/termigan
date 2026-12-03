@@ -1,305 +1,330 @@
 import Modes
 
 has_shift : U8 -> Bool
-has_shift = |m| (m % 2) == 1
+has_shift = |mods| U8.bitwise_and(mods, 1) != 0
 
 has_alt : U8 -> Bool
-has_alt = |m| ((m // 2) % 2) == 1
+has_alt = |mods| U8.bitwise_and(mods, 2) != 0
 
 has_ctrl : U8 -> Bool
-has_ctrl = |m| ((m // 4) % 2) == 1
+has_ctrl = |mods| U8.bitwise_and(mods, 4) != 0
 
 xterm_mod_param : U8 -> U8
 xterm_mod_param = |mods| {
-	s = if (has_shift(mods)) 1.U8 else 0.U8
-	a = if (has_alt(mods)) 2.U8 else 0.U8
-	c = if (has_ctrl(mods)) 4.U8 else 0.U8
-	1 + s + a + c
+	shift_bit = if (has_shift(mods)) 1.U8 else 0.U8
+	alt_bit = if (has_alt(mods)) 2.U8 else 0.U8
+	ctrl_bit = if (has_ctrl(mods)) 4.U8 else 0.U8
+	1 + shift_bit + alt_bit + ctrl_bit
 }
 
-u32_to_ascii : U32 -> List(U8)
-u32_to_ascii = |n| n.to_str().to_utf8()
-
-csi_letter : U8, U8, Bool -> List(U8)
-csi_letter = |letter, mods, app_mode| {
-	mod_p = xterm_mod_param(mods)
-	if mod_p > 1 {
-		[0x1b, 0x5b, 0x31, 0x3b].concat(u32_to_ascii(mod_p.to_u32())).append(letter)
-	} else if app_mode {
-		[0x1b, 0x4f, letter]
+csi_letter : { letter : U8, mods : U8, cursor_keys : Modes.CursorKeyMode } -> List(U8)
+csi_letter = |{ letter, mods, cursor_keys }| {
+	mod_param = xterm_mod_param(mods)
+	if mod_param > 1 {
+		"\u(001b)[1;${mod_param.to_str()}".to_utf8().append(letter)
 	} else {
-		[0x1b, 0x5b, letter]
+		match cursor_keys {
+			Application => [0x1b, 'O', letter]
+			Normal => [0x1b, '[', letter]
+		}
 	}
 }
 
-csi_tilde : U32, U8 -> List(U8)
-csi_tilde = |code, mods| {
-	mod_p = xterm_mod_param(mods)
-	if mod_p > 1 {
-		[0x1b, 0x5b].concat(u32_to_ascii(code)).append(0x3b).concat(u32_to_ascii(mod_p.to_u32())).append(0x7e)
+csi_tilde : { code : U32, mods : U8 } -> List(U8)
+csi_tilde = |{ code, mods }| {
+	mod_param = xterm_mod_param(mods)
+	if mod_param > 1 {
+		"\u(001b)[${code.to_str()};${mod_param.to_str()}~".to_utf8()
 	} else {
-		[0x1b, 0x5b].concat(u32_to_ascii(code)).append(0x7e)
+		"\u(001b)[${code.to_str()}~".to_utf8()
 	}
 }
 
-ss3_or_csi : U8, U8 -> List(U8)
-ss3_or_csi = |letter, mods| {
-	mod_p = xterm_mod_param(mods)
-	if mod_p > 1 {
-		[0x1b, 0x5b, 0x31, 0x3b].concat(u32_to_ascii(mod_p.to_u32())).append(letter)
+ss3_or_csi : { letter : U8, mods : U8 } -> List(U8)
+ss3_or_csi = |{ letter, mods }| {
+	mod_param = xterm_mod_param(mods)
+	if mod_param > 1 {
+		"\u(001b)[1;${mod_param.to_str()}".to_utf8().append(letter)
 	} else {
-		[0x1b, 0x4f, letter]
+		[0x1b, 'O', letter]
 	}
 }
 
 ctrl_byte : U8 -> Try(U8, [NotCtrl])
-ctrl_byte = |b| {
-	if b >= 97 and b <= 122 {
-		Ok(b - 96)
-	} else if b >= 65 and b <= 90 {
-		Ok(b - 64)
-	} else if b == 32 or b == 64 or b == 50 or b == 96 {
-		Ok(0)
-	} else if b == 91 or b == 51 {
-		Ok(27)
-	} else if b == 92 or b == 52 {
-		Ok(28)
-	} else if b == 93 or b == 53 {
-		Ok(29)
-	} else if b == 94 or b == 54 {
-		Ok(30)
-	} else if b == 95 or b == 47 or b == 55 {
-		Ok(31)
-	} else if b == 56 {
-		Ok(127)
+ctrl_byte = |byte|
+	if byte >= 'a' and byte <= 'z' {
+		Ok(byte - 96)
+	} else if byte >= 'A' and byte <= 'Z' {
+		Ok(byte - 64)
 	} else {
-		Err(NotCtrl)
+		match byte {
+			' ' | '@' | '2' | '`' => Ok(0)
+			'[' | '3' => Ok(27)
+			'\\' | '4' => Ok(28)
+			']' | '5' => Ok(29)
+			'^' | '6' => Ok(30)
+			'_' | '/' | '7' => Ok(31)
+			'8' => Ok(127)
+			_ => Err(NotCtrl)
+		}
 	}
-}
 
 is_single_multibyte_utf8 : List(U8) -> Bool
-is_single_multibyte_utf8 = |bytes| {
-	first = bytes.get(0) ?? 0
-	if first >= 0xc2 and first <= 0xdf {
-		bytes.len() == 2
-	} else if first >= 0xe0 and first <= 0xef {
-		bytes.len() == 3
-	} else if first >= 0xf0 and first <= 0xf4 {
-		bytes.len() == 4
-	} else {
-		False
+is_single_multibyte_utf8 = |bytes|
+	match bytes {
+		[first, ..] =>
+			if first >= 0xc2 and first <= 0xdf {
+				bytes.len() == 2
+			} else if first >= 0xe0 and first <= 0xef {
+				bytes.len() == 3
+			} else if first >= 0xf0 and first <= 0xf4 {
+				bytes.len() == 4
+			} else {
+				False
+			}
+		[] => False
 	}
-}
 
-with_alt : Bool, List(U8) -> List(U8)
-with_alt = |alt, seq| {
+with_alt : { alt : Bool, seq : List(U8) } -> List(U8)
+with_alt = |{ alt, seq }|
 	if alt and seq.len() > 0 {
-		[0x1b].concat(seq)
+		List.join([[0x1b], seq])
 	} else {
 		seq
 	}
+
+encode_sgr_mouse : { button_code : U32, col : U32, row : U32, suffix : Str } -> List(U8)
+encode_sgr_mouse = |{ button_code, col, row, suffix }|
+	"\u(001b)[<${button_code.to_str()};${(col + 1).to_str()};${(row + 1).to_str()}${suffix}".to_utf8()
+
+encode_legacy_mouse : { button_code : U32, col : U32, row : U32 } -> List(U8)
+encode_legacy_mouse = |{ button_code, col, row }| {
+	cb = (button_code + 32).to_u8_wrap()
+	cx = U32.min(col + 33, 255).to_u8_wrap()
+	cy = U32.min(row + 33, 255).to_u8_wrap()
+	[0x1b, '[', 'M', cb, cx, cy]
+}
+
+repeat_bytes : List(U8), U32 -> List(U8)
+repeat_bytes = |chunk, count| {
+	var $out = List.with_capacity(chunk.len() * count.to_u64())
+	for _ in 0..<count {
+		for byte in chunk {
+			$out = $out.append(byte)
+		}
+	}
+	$out
 }
 
 KeyEncoder :: [].{
-	encode_key : Str, U8, Modes -> List(U8)
-	encode_key = |key, mods, modes| {
+	MouseEventKind := [
+		Press,
+		Release,
+		Motion,
+	].{
+		is_eq : _
+
+		from_byte : U8 -> Try(MouseEventKind, [InvalidMouseEventKind])
+		from_byte = |byte|
+			match byte {
+				0 => Ok(Press)
+				1 => Ok(Release)
+				2 => Ok(Motion)
+				_ => Err(InvalidMouseEventKind)
+			}
+	}
+
+	encode_key : { key : Str, mods : U8, modes : Modes } -> List(U8)
+	encode_key = |{ key, mods, modes }| {
 		ctrl = has_ctrl(mods)
 		alt = has_alt(mods)
 		shift = has_shift(mods)
+		cursor_keys = modes.cursor_keys
 		match key {
-			"Enter" => with_alt(alt, [13])
-			"Tab" => {
+			"Enter" => with_alt({ alt, seq: [13] })
+			"Tab" =>
 				if shift {
-					[0x1b, 0x5b, 0x5a]
+					[0x1b, '[', 'Z']
 				} else {
-					with_alt(alt, [9])
+					with_alt({ alt, seq: [9] })
 				}
-			}
-			"Escape" => with_alt(alt, [27])
+			"Escape" => with_alt({ alt, seq: [27] })
 			"Backspace" => {
 				base = if (ctrl) [8.U8] else [127.U8]
-				with_alt(alt, base)
+				with_alt({ alt, seq: base })
 			}
-			"ArrowUp" => csi_letter(65, mods, modes.app_cursor_keys)
-			"ArrowDown" => csi_letter(66, mods, modes.app_cursor_keys)
-			"ArrowRight" => csi_letter(67, mods, modes.app_cursor_keys)
-			"ArrowLeft" => csi_letter(68, mods, modes.app_cursor_keys)
-			"Home" => csi_letter(72, mods, modes.app_cursor_keys)
-			"End" => csi_letter(70, mods, modes.app_cursor_keys)
-			"Insert" => csi_tilde(2, mods)
-			"Delete" => csi_tilde(3, mods)
-			"PageUp" => csi_tilde(5, mods)
-			"PageDown" => csi_tilde(6, mods)
-			"F1" => ss3_or_csi(80, mods)
-			"F2" => ss3_or_csi(81, mods)
-			"F3" => ss3_or_csi(82, mods)
-			"F4" => ss3_or_csi(83, mods)
-			"F5" => csi_tilde(15, mods)
-			"F6" => csi_tilde(17, mods)
-			"F7" => csi_tilde(18, mods)
-			"F8" => csi_tilde(19, mods)
-			"F9" => csi_tilde(20, mods)
-			"F10" => csi_tilde(21, mods)
-			"F11" => csi_tilde(23, mods)
-			"F12" => csi_tilde(24, mods)
+			"ArrowUp" => csi_letter({ letter: 'A', mods, cursor_keys })
+			"ArrowDown" => csi_letter({ letter: 'B', mods, cursor_keys })
+			"ArrowRight" => csi_letter({ letter: 'C', mods, cursor_keys })
+			"ArrowLeft" => csi_letter({ letter: 'D', mods, cursor_keys })
+			"Home" => csi_letter({ letter: 'H', mods, cursor_keys })
+			"End" => csi_letter({ letter: 'F', mods, cursor_keys })
+			"Insert" => csi_tilde({ code: 2, mods })
+			"Delete" => csi_tilde({ code: 3, mods })
+			"PageUp" => csi_tilde({ code: 5, mods })
+			"PageDown" => csi_tilde({ code: 6, mods })
+			"F1" => ss3_or_csi({ letter: 'P', mods })
+			"F2" => ss3_or_csi({ letter: 'Q', mods })
+			"F3" => ss3_or_csi({ letter: 'R', mods })
+			"F4" => ss3_or_csi({ letter: 'S', mods })
+			"F5" => csi_tilde({ code: 15, mods })
+			"F6" => csi_tilde({ code: 17, mods })
+			"F7" => csi_tilde({ code: 18, mods })
+			"F8" => csi_tilde({ code: 19, mods })
+			"F9" => csi_tilde({ code: 20, mods })
+			"F10" => csi_tilde({ code: 21, mods })
+			"F11" => csi_tilde({ code: 23, mods })
+			"F12" => csi_tilde({ code: 24, mods })
 			_ => {
 				bytes = key.to_utf8()
-				if bytes.len() == 1 {
-					b = bytes.get(0) ?? 0
-					if ctrl {
-						match ctrl_byte(b) {
-							Ok(cb) => with_alt(alt, [cb])
-							Err(_) => []
+				match bytes {
+					[single] =>
+						if ctrl {
+							match ctrl_byte(single) {
+								Ok(control) => with_alt({ alt, seq: [control] })
+								Err(NotCtrl) => []
+							}
+						} else {
+							with_alt({ alt, seq: bytes })
 						}
-					} else {
-						with_alt(alt, bytes)
-					}
-				} else if is_single_multibyte_utf8(bytes) and !ctrl {
-					with_alt(alt, bytes)
-				} else {
-					[]
+					_ =>
+						if is_single_multibyte_utf8(bytes) and !ctrl {
+							with_alt({ alt, seq: bytes })
+						} else {
+							[]
+						}
 				}
 			}
 		}
 	}
 
-	encode_mouse : U8, U32, U32, U8, U8, Modes -> List(U8)
-	encode_mouse = |button, col, row, event_kind, mods, modes| {
-		if modes.mouse_mode == 0 {
-			[]
-		} else if event_kind == 2 and modes.mouse_mode < 1002 {
+	encode_mouse : { button : U8, col : U32, row : U32, event_kind : KeyEncoder.MouseEventKind, mods : U8, modes : Modes } -> List(U8)
+	encode_mouse = |{ button, col, row, event_kind, mods, modes }| {
+		is_motion = event_kind == KeyEncoder.MouseEventKind.Motion
+		if !modes.mouse_mode.is_active() or (is_motion and !modes.mouse_mode.tracks_motion()) {
 			[]
 		} else {
 			mod_bits = (if (has_shift(mods)) 4.U32 else 0.U32)
 				+ (if (has_alt(mods)) 8.U32 else 0.U32)
 				+ (if (has_ctrl(mods)) 16.U32 else 0.U32)
-			motion_bit = if (event_kind == 2) 32.U32 else 0.U32
-			base_btn = if (event_kind == 1 and !modes.sgr_mouse) 3.U32 else button.to_u32()
-			cb_val = base_btn + mod_bits + motion_bit
-			if modes.sgr_mouse {
-				final_ch = if (event_kind == 1) 0x6d.U8 else 0x4d.U8
-				[0x1b, 0x5b, 0x3c]
-					.concat(u32_to_ascii(cb_val))
-					.append(0x3b)
-					.concat(u32_to_ascii(col + 1))
-					.append(0x3b)
-					.concat(u32_to_ascii(row + 1))
-					.append(final_ch)
-			} else {
-				cb = (cb_val + 32).to_u8_wrap()
-				cx = (if (col + 33 > 255) 255 else col + 33).to_u8_wrap()
-				cy = (if (row + 33 > 255) 255 else row + 33).to_u8_wrap()
-				[0x1b, 0x5b, 0x4d, cb, cx, cy]
+			motion_bit = if (is_motion) 32.U32 else 0.U32
+			is_release = event_kind == KeyEncoder.MouseEventKind.Release
+			match modes.mouse_encoding {
+				Sgr => {
+					button_code = button.to_u32() + mod_bits + motion_bit
+					suffix = if (is_release) "m" else "M"
+					encode_sgr_mouse({ button_code, col, row, suffix })
+				}
+				Legacy => {
+					base_btn = if (is_release) 3.U32 else button.to_u32()
+					button_code = base_btn + mod_bits + motion_bit
+					encode_legacy_mouse({ button_code, col, row })
+				}
 			}
 		}
 	}
 
-	encode_paste : List(U8), Modes -> List(U8)
-	encode_paste = |bytes, modes| {
+	encode_paste : { bytes : List(U8), modes : Modes } -> List(U8)
+	encode_paste = |{ bytes, modes }| {
 		var $normalized = List.with_capacity(bytes.len())
 		var $prev_cr = False
-		for b in bytes {
-			if b == 13 {
+		for byte in bytes {
+			if byte == 13 {
 				$normalized = $normalized.append(13)
 				$prev_cr = True
-			} else if b == 10 {
+			} else if byte == 10 {
 				if !$prev_cr {
 					$normalized = $normalized.append(13)
 				}
 				$prev_cr = False
 			} else {
-				$normalized = $normalized.append(b)
+				$normalized = $normalized.append(byte)
 				$prev_cr = False
 			}
 		}
-		if modes.bracketed_paste {
-			[0x1b, 0x5b, 0x32, 0x30, 0x30, 0x7e]
-				.concat($normalized)
-				.concat([0x1b, 0x5b, 0x32, 0x30, 0x31, 0x7e])
-		} else {
-			$normalized
+		match modes.paste_mode {
+			Bracketed => List.join(["\u(001b)[200~".to_utf8(), $normalized, "\u(001b)[201~".to_utf8()])
+			Raw => $normalized
 		}
 	}
 
-	encode_wheel : I32, U32, U32, Modes -> List(U8)
-	encode_wheel = |delta, col, row, modes| {
+	encode_wheel : { delta : I32, col : U32, row : U32, modes : Modes } -> List(U8)
+	encode_wheel = |{ delta, col, row, modes }|
 		if delta == 0 {
 			[]
 		} else {
-			up = delta < 0
-			steps_i = if (up) 0 - delta else delta
-			steps = if (steps_i > 10) 10 else steps_i
-			if modes.mouse_mode > 0 {
-				btn = if (up) 64.U32 else 65.U32
-				var $out = []
-				var $i = 0.I32
-				while $i < steps {
-					if modes.sgr_mouse {
-						seq = [0x1b, 0x5b, 0x3c]
-							.concat(u32_to_ascii(btn))
-							.append(0x3b)
-							.concat(u32_to_ascii(col + 1))
-							.append(0x3b)
-							.concat(u32_to_ascii(row + 1))
-							.append(0x4d)
-						$out = $out.concat(seq)
-					} else {
-						cb = (btn + 32).to_u8_wrap()
-						cx = (if (col + 33 > 255) 255 else col + 33).to_u8_wrap()
-						cy = (if (row + 33 > 255) 255 else row + 33).to_u8_wrap()
-						$out = $out.concat([0x1b, 0x5b, 0x4d, cb, cx, cy])
-					}
-					$i = $i + 1
-				}
-				$out
-			} else if modes.alt_screen {
-				key = if (up) "ArrowUp" else "ArrowDown"
-				one = KeyEncoder.encode_key(key, 0, modes)
-				var $out = []
-				var $i = 0.I32
-				while $i < steps {
-					$out = $out.concat(one)
-					$i = $i + 1
-				}
-				$out
+			is_up = delta < 0
+			steps = if delta <= -10 {
+				10.U32
+			} else if is_up {
+				(0 - delta).to_u32_wrap()
+			} else if delta >= 10 {
+				10.U32
 			} else {
-				[]
+				delta.to_u32_wrap()
+			}
+			if modes.mouse_mode.is_active() {
+				button_code = if (is_up) 64.U32 else 65.U32
+				one = match modes.mouse_encoding {
+					Sgr => encode_sgr_mouse({ button_code, col, row, suffix: "M" })
+					Legacy => encode_legacy_mouse({ button_code, col, row })
+				}
+				repeat_bytes(one, steps)
+			} else {
+				match modes.screen {
+					Alternate => {
+						key = if (is_up) "ArrowUp" else "ArrowDown"
+						one = KeyEncoder.encode_key({ key, mods: 0, modes })
+						repeat_bytes(one, steps)
+					}
+					Normal => []
+				}
 			}
 		}
-	}
 }
 
+## Standard keys, Ctrl chords, and modified function keys encode to VT sequences.
+expect [
+	("a", 0, [97]),
+	("c", 4, [3]),
+	("w", 4, [23]),
+	(" ", 4, [0]),
+	("Enter", 0, [13]),
+	("F5", 4, "\u(001b)[15;5~".to_utf8()),
+].all(|(key, mods, expected)| KeyEncoder.encode_key({ key, mods, modes: Modes.default }) == expected)
+
+## Application cursor key mode encodes ArrowUp as SS3 A.
 expect {
-	m = Modes.default()
-	KeyEncoder.encode_key("a", 0, m) == [97]
+	modes = { ..Modes.default, cursor_keys: Modes.CursorKeyMode.Application }
+	KeyEncoder.encode_key({ key: "ArrowUp", mods: 0, modes }) == [27, 'O', 'A']
 }
 
+## Bracketed paste normalizes LF to CR and wraps with CSI 200~/201~.
 expect {
-	m = Modes.default()
-	KeyEncoder.encode_key("c", 4, m) == [3]
+	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Bracketed }
+	KeyEncoder.encode_paste({ bytes: "a\nb".to_utf8(), modes }) == "\u(001b)[200~a\rb\u(001b)[201~".to_utf8()
 }
 
+## MouseEventKind decodes wire bytes 0..2 and rejects out-of-range values.
+expect [
+	(0, Ok(KeyEncoder.MouseEventKind.Press)),
+	(1, Ok(KeyEncoder.MouseEventKind.Release)),
+	(2, Ok(KeyEncoder.MouseEventKind.Motion)),
+	(3, Err(InvalidMouseEventKind)),
+].all(|(byte, expected)| KeyEncoder.MouseEventKind.from_byte(byte) == expected)
+
+## Motion events are suppressed in Click mode and emitted in ButtonMotion mode.
 expect {
-	m = Modes.default()
-	KeyEncoder.encode_key("w", 4, m) == [23]
+	click_only = { ..Modes.default, mouse_mode: Modes.MouseMode.Click, mouse_encoding: Modes.MouseEncoding.Sgr }
+	motion_modes = { ..Modes.default, mouse_mode: Modes.MouseMode.ButtonMotion, mouse_encoding: Modes.MouseEncoding.Sgr }
+	no_motion = KeyEncoder.encode_mouse({ button: 0, col: 4, row: 2, event_kind: Motion, mods: 0, modes: click_only })
+	with_motion = KeyEncoder.encode_mouse({ button: 0, col: 4, row: 2, event_kind: Motion, mods: 0, modes: motion_modes })
+	no_motion == [] and with_motion == "\u(001b)[<32;5;3M".to_utf8()
 }
 
+## Wheel encoding clamps I32.min without signed negation overflow.
 expect {
-	m = Modes.default()
-	KeyEncoder.encode_key(" ", 4, m) == [0]
-}
-
-expect {
-	m = Modes.default()
-	KeyEncoder.encode_key("Enter", 0, m) == [13]
-}
-
-expect {
-	m = { ..Modes.default(), app_cursor_keys: True }
-	KeyEncoder.encode_key("ArrowUp", 0, m) == [27, 79, 65]
-}
-
-expect {
-	m = { ..Modes.default(), bracketed_paste: True }
-	KeyEncoder.encode_paste("a\nb".to_utf8(), m) == "\u(001b)[200~a\rb\u(001b)[201~".to_utf8()
+	alt_modes = { ..Modes.default, screen: Modes.ScreenBuffer.Alternate }
+	res = KeyEncoder.encode_wheel({ delta: -2147483648, col: 0, row: 0, modes: alt_modes })
+	res.len() == 30
 }

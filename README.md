@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Pure Roc 0.1.0 compiled to a 117 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
+  Pure Roc 0.1.0 compiled to a 115 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@ Termigan separates the terminal engine from application policy. Your app owns We
 | Resizing the browser window or dragging splits | `ResizeObserver` rescales `"mirror"` panes live without sending `SIGWINCH`, or reflows soft-wrapped lines and emits `onResize` in `"fit"` mode. |
 | Zooming a terminal to full window | `setExpanded(true)` promotes the existing viewer root into the browser's CSS Top Layer using HTML Popover. Zero reconnects, zero dropped bytes, focus preserved. |
 | Leader keys and browser-reserved chords | `shouldHandleKey` lets your app claim shortcuts before encoding. `sendKey` injects `Ctrl+W` or mode-aware VT keys from host chords or toolbar buttons. |
-| Multiple terminals on one page | Every viewer owns its own 117 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
+| Multiple terminals on one page | Every viewer owns its own 115 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
 | Correctness and memory safety | Six component gateways (Roc VT core, WASM memory bridge, JS viewport and input controllers, and `attachPtySocket`) are model-checked in TLA+ with `everystate`, and `dispose()` releases every WebAssembly byte back to zero. |
 
 ## Step-by-Step Guide
@@ -291,7 +291,7 @@ Open `http://127.0.0.1:8080` in your browser. Run `make doctor` instead of `make
 |---|---|
 | `make install` | Installs Roc `0.1.0` and `everystate` if absent and checks system dependencies. |
 | `make build` | Compiles `platform/host.c` and the Roc core to `dist/termigan.wasm`. |
-| `make test` | Runs all 6 TLA+ models, Roc format and unit tests, Node WebAssembly and state tests, and headless Chrome suites. |
+| `make test` | Runs all 6 TLA+ models, Roc format/type/unit checks, Node WebAssembly and state tests, and headless Chrome suites. |
 | `make test-pack` | Builds the npm tarball in a temp directory, validates packaged files, and executes a WASM roundtrip from the unpacked bundle. |
 | `make demo` | Builds `dist/termigan.wasm` and serves the local PTY demo at `http://127.0.0.1:8080`. |
 

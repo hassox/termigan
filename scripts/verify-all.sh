@@ -3,6 +3,9 @@ set -euo pipefail
 
 scripts/verify-models.sh
 roc fmt --check core platform app
+roc check app/main.roc
+roc check core/Layer2Tests.roc
+roc check platform/glue_c_abi.roc
 roc test core/Layer2Tests.roc
 scripts/build-wasm.sh
 node tests/layer1.test.mjs

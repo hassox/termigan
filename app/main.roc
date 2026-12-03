@@ -14,45 +14,67 @@ app [
 ] {
 	core: "../core/main.roc",
 	pf: platform "../platform/main.roc",
+	roc: "0.1.0",
 }
 
+import core.FrameCodec
+import core.KeyEncoder
 import core.Terminal
 
 create : U32, U32, U32 -> Terminal
-create = |cols, rows, sb| Terminal.init(cols, rows, sb)
+create = |cols, rows, scrollback_cap| Terminal.init({ cols, rows, scrollback_cap })
 
 reset : Terminal -> Terminal
-reset = |t| t.reset()
+reset = |term| term.reset()
 
 write : Terminal, List(U8) -> Terminal
-write = |t, bytes| t.write(bytes)
+write = |term, bytes| term.write(bytes)
 
 resize : Terminal, U32, U32 -> Terminal
-resize = |t, cols, rows| t.resize(cols, rows)
+resize = |term, cols, rows| term.resize({ cols, rows })
 
-render : Terminal, U32, U8 -> (Terminal, List(U8))
-render = |t, offset, force_full| t.render(offset, force_full != 0)
-
-encode_key : Terminal, List(U8), U8 -> (Terminal, List(U8))
-encode_key = |t, key_utf8, mods| {
-	key = Str.from_utf8(key_utf8) ?? ""
-	(t, t.encode_key(key, mods))
+render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) }
+render = |term, scroll_offset, force_full| {
+	mode = if (force_full != 0) FrameCodec.RenderMode.FullFrame else FrameCodec.RenderMode.DirtyOnly
+	rendered = term.render({ scroll_offset, mode })
+	{ terminal: rendered.terminal, out: rendered.frame }
 }
 
-encode_paste : Terminal, List(U8) -> (Terminal, List(U8))
-encode_paste = |t, bytes| (t, t.encode_paste(bytes))
+encode_key : Terminal, List(U8), U8 -> { terminal : Terminal, out : List(U8) }
+encode_key = |term, key_utf8, mods| {
+	out = match Str.from_utf8(key_utf8) {
+		Ok(key) => term.encode_key({ key, mods })
+		Err(_) => []
+	}
+	{ terminal: term, out }
+}
 
-encode_wheel : Terminal, I32, U32, U32 -> (Terminal, List(U8))
-encode_wheel = |t, delta, col, row| (t, t.encode_wheel(delta, col, row))
+encode_paste : Terminal, List(U8) -> { terminal : Terminal, out : List(U8) }
+encode_paste = |term, bytes| { terminal: term, out: term.encode_paste(bytes) }
 
-encode_mouse : Terminal, U8, U32, U32, U8, U8 -> (Terminal, List(U8))
-encode_mouse = |t, button, col, row, event_kind, mods| (t, t.encode_mouse(button, col, row, event_kind, mods))
+encode_wheel : Terminal, I32, U32, U32 -> { terminal : Terminal, out : List(U8) }
+encode_wheel = |term, delta, col, row| { terminal: term, out: term.encode_wheel({ delta, col, row }) }
 
-take_replies : Terminal -> (Terminal, List(U8))
-take_replies = |t| t.take_replies()
+encode_mouse : Terminal, U8, U32, U32, U8, U8 -> { terminal : Terminal, out : List(U8) }
+encode_mouse = |term, button, col, row, event_kind_byte, mods| {
+	out = match KeyEncoder.MouseEventKind.from_byte(event_kind_byte) {
+		Ok(event_kind) => term.encode_mouse({ button, col, row, event_kind, mods })
+		Err(InvalidMouseEventKind) => []
+	}
+	{ terminal: term, out }
+}
 
-get_title : Terminal -> (Terminal, List(U8))
-get_title = |t| (t, t.title_bytes())
+take_replies : Terminal -> { terminal : Terminal, out : List(U8) }
+take_replies = |term| {
+	taken = term.take_replies()
+	{ terminal: taken.terminal, out: taken.replies }
+}
 
-get_text : Terminal, U32, U32, U32, U32 -> (Terminal, List(U8))
-get_text = |t, sr, sc, er, ec| (t, t.extract_text(sr, sc, er, ec))
+get_title : Terminal -> { terminal : Terminal, out : List(U8) }
+get_title = |term| { terminal: term, out: term.title_bytes() }
+
+get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8) }
+get_text = |term, start_row, start_col, end_row, end_col| {
+	terminal: term,
+	out: term.extract_text({ start_row, start_col, end_row, end_col }),
+}

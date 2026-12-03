@@ -3,7 +3,7 @@ HOST ?= 127.0.0.1
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install doctor build models fmt fmt-check test-roc test-wasm test-unit test-browser test-pack test verify pack demo clean
+.PHONY: help install doctor build models fmt fmt-check check test-roc test-wasm test-unit test-browser test-pack test verify pack demo clean
 
 help:
 	@printf 'Termigan targets:\n'
@@ -13,6 +13,7 @@ help:
 	@printf '  make models        Model-check all six TLA+ gateway specs with everystate\n'
 	@printf '  make fmt           Format Roc sources in core/, platform/, and app/\n'
 	@printf '  make fmt-check     Check Roc source formatting\n'
+	@printf '  make check         Type-check app/main.roc and core/Layer2Tests.roc with zero warnings\n'
 	@printf '  make test-roc      Run Roc unit tests\n'
 	@printf '  make test-wasm     Build WASM and run Node WASM memory and reflow tests\n'
 	@printf '  make test-unit     Run Node unit tests for viewport and input state machines\n'
@@ -42,6 +43,11 @@ fmt:
 fmt-check:
 	@roc fmt --check core platform app
 
+check:
+	@roc check app/main.roc
+	@roc check core/Layer2Tests.roc
+	@roc check platform/glue_c_abi.roc
+
 test-roc:
 	@roc test core/Layer2Tests.roc
 
@@ -63,7 +69,7 @@ test-browser: build
 test-pack:
 	@node tests/pack.test.mjs
 
-test: models fmt-check test-roc test-wasm test-unit test-browser
+test: models fmt-check check test-roc test-wasm test-unit test-browser
 
 verify:
 	@./scripts/verify-all.sh

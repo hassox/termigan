@@ -1,16 +1,16 @@
 platform ""
 	requires {
 		create : U32, U32, U32 -> Terminal,
-		encode_key : Terminal, List(U8), U8 -> (Terminal, List(U8)),
-		encode_mouse : Terminal, U8, U32, U32, U8, U8 -> (Terminal, List(U8)),
-		encode_paste : Terminal, List(U8) -> (Terminal, List(U8)),
-		encode_wheel : Terminal, I32, U32, U32 -> (Terminal, List(U8)),
-		get_text : Terminal, U32, U32, U32, U32 -> (Terminal, List(U8)),
-		get_title : Terminal -> (Terminal, List(U8)),
-		render : Terminal, U32, U8 -> (Terminal, List(U8)),
+		encode_key : Terminal, List(U8), U8 -> { terminal : Terminal, out : List(U8) },
+		encode_mouse : Terminal, U8, U32, U32, U8, U8 -> { terminal : Terminal, out : List(U8) },
+		encode_paste : Terminal, List(U8) -> { terminal : Terminal, out : List(U8) },
+		encode_wheel : Terminal, I32, U32, U32 -> { terminal : Terminal, out : List(U8) },
+		get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8) },
+		get_title : Terminal -> { terminal : Terminal, out : List(U8) },
+		render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) },
 		reset : Terminal -> Terminal,
 		resize : Terminal, U32, U32 -> Terminal,
-		take_replies : Terminal -> (Terminal, List(U8)),
+		take_replies : Terminal -> { terminal : Terminal, out : List(U8) },
 		write : Terminal, List(U8) -> Terminal
 	}
 	exposes []
@@ -48,67 +48,67 @@ alloc_bytes : U32 -> List(U8)
 alloc_bytes = |n| List.repeat(0.U8, n.to_u64())
 
 free_bytes : List(U8) -> U32
-free_bytes = |_b| 0
+free_bytes = |_bytes| 0
 
 create_host : U32, U32, U32 -> Box(Terminal)
-create_host = |cols, rows, sb| Box.box(create(cols, rows, sb))
+create_host = |cols, rows, scrollback_cap| Box.box(create(cols, rows, scrollback_cap))
 
 destroy_host : Box(Terminal) -> U32
-destroy_host = |_st| 0
+destroy_host = |_state| 0
 
 reset_host : Box(Terminal) -> Box(Terminal)
-reset_host = |st| Box.box(reset(st.unbox()))
+reset_host = |state| Box.box(reset(state.unbox()))
 
 write_host : Box(Terminal), List(U8) -> Box(Terminal)
-write_host = |st, bytes| Box.box(write(st.unbox(), bytes))
+write_host = |state, bytes| Box.box(write(state.unbox(), bytes))
 
 resize_host : Box(Terminal), U32, U32 -> Box(Terminal)
-resize_host = |st, cols, rows| Box.box(resize(st.unbox(), cols, rows))
+resize_host = |state, cols, rows| Box.box(resize(state.unbox(), cols, rows))
 
 render_host : Box(Terminal), U32, U8 -> { out : List(U8), state : Box(Terminal) }
-render_host = |st, offset, force_full| {
-	(next, out) = render(st.unbox(), offset, force_full)
-	{ out, state: Box.box(next) }
+render_host = |state, offset, force_full| {
+	res = render(state.unbox(), offset, force_full)
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 encode_key_host : Box(Terminal), List(U8), U8 -> { out : List(U8), state : Box(Terminal) }
-encode_key_host = |st, key_utf8, mods| {
-	(next, out) = encode_key(st.unbox(), key_utf8, mods)
-	{ out, state: Box.box(next) }
+encode_key_host = |state, key_utf8, mods| {
+	res = encode_key(state.unbox(), key_utf8, mods)
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 encode_paste_host : Box(Terminal), List(U8) -> { out : List(U8), state : Box(Terminal) }
-encode_paste_host = |st, bytes| {
-	(next, out) = encode_paste(st.unbox(), bytes)
-	{ out, state: Box.box(next) }
+encode_paste_host = |state, bytes| {
+	res = encode_paste(state.unbox(), bytes)
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 encode_wheel_host : Box(Terminal), I32, U32, U32 -> { out : List(U8), state : Box(Terminal) }
-encode_wheel_host = |st, delta, col, row| {
-	(next, out) = encode_wheel(st.unbox(), delta, col, row)
-	{ out, state: Box.box(next) }
+encode_wheel_host = |state, delta, col, row| {
+	res = encode_wheel(state.unbox(), delta, col, row)
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 encode_mouse_host : Box(Terminal), U8, U32, U32, U8, U8 -> { out : List(U8), state : Box(Terminal) }
-encode_mouse_host = |st, button, col, row, event_kind, mods| {
-	(next, out) = encode_mouse(st.unbox(), button, col, row, event_kind, mods)
-	{ out, state: Box.box(next) }
+encode_mouse_host = |state, button, col, row, event_kind, mods| {
+	res = encode_mouse(state.unbox(), button, col, row, event_kind, mods)
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 take_replies_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
-take_replies_host = |st| {
-	(next, out) = take_replies(st.unbox())
-	{ out, state: Box.box(next) }
+take_replies_host = |state| {
+	res = take_replies(state.unbox())
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 get_title_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
-get_title_host = |st| {
-	(next, out) = get_title(st.unbox())
-	{ out, state: Box.box(next) }
+get_title_host = |state| {
+	res = get_title(state.unbox())
+	{ out: res.out, state: Box.box(res.terminal) }
 }
 
 get_text_host : Box(Terminal), U32, U32, U32, U32 -> { out : List(U8), state : Box(Terminal) }
-get_text_host = |st, sr, sc, er, ec| {
-	(next, out) = get_text(st.unbox(), sr, sc, er, ec)
-	{ out, state: Box.box(next) }
+get_text_host = |state, start_row, start_col, end_row, end_col| {
+	res = get_text(state.unbox(), start_row, start_col, end_row, end_col)
+	{ out: res.out, state: Box.box(res.terminal) }
 }

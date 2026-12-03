@@ -10,7 +10,7 @@ Row := {
 
 	blank : U32 -> Row
 	blank = |cols| Row.{
-		cells: List.repeat(Cell.blank(), cols.to_u64()),
+		cells: List.repeat(Cell.blank, cols.to_u64()),
 		wrapped: False,
 		dirty: True,
 	}
