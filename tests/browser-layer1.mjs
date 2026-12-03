@@ -14,12 +14,14 @@ const MIME = {
 };
 
 export function startStaticServer(rootDir) {
+    const resolvedRoot = path.resolve(rootDir);
     return new Promise((resolve, reject) => {
         const server = http.createServer((req, res) => {
             const urlPath = (req.url || "/").split("?")[0];
             const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, "");
-            const filePath = path.join(rootDir, safeRel === "/" ? "web/echo.html" : safeRel);
-            if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+            const filePath = path.resolve(resolvedRoot, safeRel === "/" ? "web/echo.html" : safeRel.replace(/^[/\\]+/, ""));
+            const relToRoot = path.relative(resolvedRoot, filePath);
+            if (relToRoot.startsWith("..") || path.isAbsolute(relToRoot) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
                 res.writeHead(404);
                 res.end("not found");
                 return;

@@ -1,5 +1,7 @@
 dist/
 platform/targets/
 decisions.tsv
+.agents/brain/
+.agents_hidden_message
 *.png
 !assets/*.png

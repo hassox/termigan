@@ -22,36 +22,32 @@ There is no backwards compatibility requirement. Redesign freely when a better s
 
 ## Development process (strict sequence)
 
-1. Collect requirements. Write them in `.agents/brain/requirements/` as concrete, testable statements. Ambiguity is a bug.
-2. Model using state charts. Produce the chart (and any concurrent/parallel charts). Record the chart and its invariants in `.agents/brain/models/`.
-3. Formalize and verify. Translate the chart(s) into TLA+ (`.tla` + `.cfg`). Run `everystate` until it reports success with the intended invariants. Store the command, output summary, and any counterexample traces in `.agents/brain/verification/`.
+1. Collect requirements. Write them in `docs/requirements/` as concrete, testable statements. Ambiguity is a bug.
+2. Model using state charts. Produce the chart (and any concurrent/parallel charts). Record the chart and its invariants in `models/`.
+3. Formalize and verify. Translate the chart(s) into TLA+ (`.tla` + `.cfg`). Run `everystate` until it reports success with the intended invariants. Store the command, output summary, and any counterexample traces in `docs/verification/`.
 4. Implement tests. Write failing tests that encode the verified behavior and the invariants. Tests should fail on the current code. (it is acceptable if the behaviour is merely being formalized that was implicit previously)
 5. Implement the feature. Write the Roc (or host) code that makes the tests pass. The implementation must match the verified model; do not invent new transitions or states.
-6. Re-verify. Re-run the models and the full relevant test suite. Update the brain with the outcome.
+6. Re-verify. Re-run the models and the full relevant test suite. Update the docs and local brain notes with the outcome.
 
 Skipping or reordering steps is forbidden. If a later step reveals a problem, return to the earliest affected step and correct the model or requirements first.
 
-## Project brain
+## Project specifications and local brain
 
-The agent maintains a living project brain at `.agents/brain/`. Prefer Markdown; use HTML only when interactive diagrams or rendered state charts are genuinely clearer.
+Durable technical records live in tracked top-level directories:
 
-Required structure:
+- `models/` — State chart descriptions and TLA+ gateway models (`.tla` + `.cfg`) checked by `make models`.
+- `docs/requirements/` — Concrete requirements collected before modeling.
+- `docs/decisions/` — Architecture decision records. Each file states the decision, the alternatives considered, the model or evidence that justified it, and the date.
+- `docs/verification/` — Summaries of `everystate` runs, test results, and any failed invariants.
+- `docs/architecture.md` — High-level component map and gateway inventory. Update when gateways change.
 
-- `inbox/` — Raw observations, user notes, failure modes, ideas. Process and archive items; do not leave them forever.
-- `decisions/` — Recorded decisions. Each file states the decision, the alternatives considered, the model or evidence that justified it, and the date.
-- proposals/ - Record proposals to update procedure.
-- `models/` — State chart descriptions, TLA+ sources, and links to verification runs.
-- `verification/` — Summaries of `everystate` runs, test results, and any failed invariants.
-- `requirements/` — Concrete requirements collected before modeling.
-- `learnings.md` — Patterns that worked, patterns that failed, and proposed process improvements. Update after every non-trivial feature.
-- `status.md` — Current focus, open models, blocked items, and next required step.
-- `architecture.md` — High-level component map and gateway inventory. Update when gateways change.
+Ephemeral agent working notes (`inbox/`, `proposals/`, `learnings.md`, `status.md`) live locally in `.agents/brain/` (gitignored) so they stay out of public git history.
 
 ### Agent self-improvement rules
 
-- After every completed feature or significant debugging session, update `learnings.md` and `status.md`.
-- Periodically review `inbox/` and promote durable items into `decisions/` or `learnings.md`.
-- When a process step repeatedly produces friction or missed bugs, propose a concrete change to this AGENTS.md and record the proposal in `proposals/`.
+- After every completed feature or significant debugging session, update local `.agents/brain/learnings.md` and `.agents/brain/status.md`.
+- Periodically review `.agents/brain/inbox/` and promote durable items into `docs/decisions/` or `.agents/brain/learnings.md`.
+- When a process step repeatedly produces friction or missed bugs, propose a concrete change to this AGENTS.md and record the proposal in `.agents/brain/proposals/`.
 - Use learnings to tighten future models (stronger invariants, better state partitioning, clearer gateways).
 - Do not accumulate unprocessed notes. The brain is a tool for improvement, not a dump.
 

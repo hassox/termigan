@@ -33,7 +33,17 @@ try {
         assert.ok(filePaths.has(rel), `missing packaged file: ${rel}`);
     }
 
-    const forbiddenPrefixes = ["host/", "tests/", ".agents/", "core/", "platform/"];
+    const forbiddenPrefixes = [
+        "host/",
+        "tests/",
+        ".agents/",
+        "core/",
+        "platform/",
+        "models/",
+        "docs/requirements/",
+        "docs/decisions/",
+        "docs/verification/",
+    ];
     for (const rel of filePaths) {
         assert.ok(!rel.endsWith(".html"), `unexpected HTML demo file in npm package: ${rel}`);
         for (const prefix of forbiddenPrefixes) {

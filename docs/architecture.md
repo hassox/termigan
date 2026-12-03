@@ -76,7 +76,7 @@ Input and output `List(U8)` staging buffers are also allocated and freed inside 
 
 ### Binary dirty-row projection instead of draw callbacks or JSON
 
-As recorded in [.agents/brain/decisions/0001-roc-wasm-architecture.md](../.agents/brain/decisions/0001-roc-wasm-architecture.md), Termigan rejected two common WebAssembly renderer designs:
+As recorded in [decisions/0001-roc-wasm-architecture.md](decisions/0001-roc-wasm-architecture.md), Termigan rejected two common WebAssembly renderer designs:
 
 1. **Hosted canvas draw callbacks.** Importing JS fill and glyph callbacks into Roc would cross the WebAssembly boundary thousands of times when PTY output bursts. It would also tie stream parsing to browser paint timing and break pure `roc test` runs.
 2. **JSON state serialization.** Encoding the active screen and up to 10,000 scrollback rows as JSON would allocate and copy megabytes of state on each chunk.
@@ -88,15 +88,15 @@ Instead, `FrameCodec.encode_frame` writes one compact little-endian byte array p
 
 ## Formally verified gateway models
 
-Termigan models every component boundary as a state chart and verifies it in TLA+ with `everystate` before implementation crosses the boundary. All six formal models, their `.cfg` configurations, and their state charts live in [.agents/brain/models/](../.agents/brain/models/state-charts.md) and [PtySocketBridge.md](../.agents/brain/models/PtySocketBridge.md). The verification summaries from `everystate 0.4.6` live in [models-2026-12-02.md](../.agents/brain/verification/models-2026-12-02.md) and [pty-socket-bridge-2026-12-02.md](../.agents/brain/verification/pty-socket-bridge-2026-12-02.md).
+Termigan models every component boundary as a state chart and verifies it in TLA+ with `everystate` before implementation crosses the boundary. All six formal models, their `.cfg` configurations, and their state charts live in [models/](../models/state-charts.md) and [PtySocketBridge.md](../models/PtySocketBridge.md). The verification summaries from `everystate 0.4.6` live in [models-2026-12-02.md](verification/models-2026-12-02.md) and [pty-socket-bridge-2026-12-02.md](verification/pty-socket-bridge-2026-12-02.md).
 
 | Gateway | TLA+ model | Generated states | Distinct states | Max depth | Checked invariants |
 |---|---|---:|---:|---:|---|
-| Gateway 1, VT parser | [.agents/brain/models/VtParser.tla](../.agents/brain/models/VtParser.tla) | 701 | 160 | 12 | `TypeOK`, `Utf8Consistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
-| Gateway 2, Terminal screen | [.agents/brain/models/TerminalScreen.tla](../.agents/brain/models/TerminalScreen.tla) | 469,281 | 30,240 | 19 | `TypeOK`, `DimensionsPositive`, `CursorInBounds`, `ScrollRegionValid`, `ScrollbackBounded`, `AltPreservesNormal` |
-| Gateway 3, WASM memory bridge | [.agents/brain/models/WasmMemoryBridge.tla](../.agents/brain/models/WasmMemoryBridge.tla) | 577 | 144 | 9 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose` |
-| Gateway 4, Viewport display | [.agents/brain/models/ViewportDisplay.tla](../.agents/brain/models/ViewportDisplay.tla) | 13,159 | 1,548 | 14 | `TypeOK`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll` |
-| Gateway 5, Input routing | [.agents/brain/models/InputRouting.tla](../.agents/brain/models/InputRouting.tla) | 5,052 | 401 | 8 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode` |
-| Gateway 6, PTY socket bridge | [.agents/brain/models/PtySocketBridge.tla](../.agents/brain/models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
+| Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 701 | 160 | 12 | `TypeOK`, `Utf8Consistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
+| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 469,281 | 30,240 | 19 | `TypeOK`, `DimensionsPositive`, `CursorInBounds`, `ScrollRegionValid`, `ScrollbackBounded`, `AltPreservesNormal` |
+| Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 577 | 144 | 9 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose` |
+| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 13,159 | 1,548 | 14 | `TypeOK`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll` |
+| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 5,052 | 401 | 8 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode` |
+| Gateway 6, PTY socket bridge | [models/PtySocketBridge.tla](../models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
 
 Run all six model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).

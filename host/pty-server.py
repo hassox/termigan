@@ -170,6 +170,23 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
             headers[k.strip().lower()] = v.strip()
 
     if target.path == "/ws/pty" and headers.get("upgrade", "").lower() == "websocket":
+        origin = headers.get("origin", "")
+        if origin:
+            origin_host = (urlparse(origin).hostname or "").lower()
+            host_header = (urlparse(f"http://{headers.get('host', '')}").hostname or "").lower()
+            allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+            if host_header:
+                allowed_hosts.add(host_header)
+            if origin_host not in allowed_hosts:
+                body = b"Forbidden"
+                writer.write(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n"
+                    + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                    + body
+                )
+                await writer.drain()
+                writer.close()
+                return
         ws_key = headers.get("sec-websocket-key", "")
         accept = base64.b64encode(hashlib.sha1((ws_key + WS_GUID).encode()).digest()).decode()
         resp = (
@@ -184,8 +201,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         return
 
     rel = "host/index.html" if target.path in ("", "/") else target.path.lstrip("/")
-    file_path = (root_dir / rel).resolve()
-    if not str(file_path).startswith(str(root_dir.resolve())) or not file_path.is_file():
+    resolved_root = root_dir.resolve()
+    file_path = (resolved_root / rel).resolve()
+    if not file_path.is_relative_to(resolved_root) or not file_path.is_file():
         body = b"Not Found"
         writer.write(
             b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n"
