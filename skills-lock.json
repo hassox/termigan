@@ -1,8 +1,8 @@
 {
   "skills": {
     "roc": {
-      "commit": "c013edf4769562644b49cf97a51298ad6bd5ad10",
-      "computedHash": "4f2f1c58d1ca7226fd66f384b7de9583560e6f05dfeaaf8eedabc2031c0a0eac",
+      "commit": "0c22ccc64f37ab6ecf0e57dd73c9a6539aa2d10e",
+      "computedHash": "6b15a5d4876b6c190ad7a3f91630d2f644ce6d308671e7e63a5e4e5a1a34220c",
       "skillPath": "skills/roc/SKILL.md",
       "source": "hassox/roc-skills",
       "sourceType": "github"

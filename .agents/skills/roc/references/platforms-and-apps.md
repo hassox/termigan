@@ -4,6 +4,7 @@
 
 - Every Roc application runs on one platform that provides all I/O and memory management.
 - Builtin modules (`Bool`, `Box`, `Crypto`, `Dict`, `Encoding`, `Hasher`, `Iter`, `List`, `Num`, `Set`, `Sort`, `Str`, `Stream`, `Try`) contain pure functions and data structures with zero I/O.
+- Keep pure domain decisions in Roc and I/O, runtime state, and secrets in a thin host. Open `references/host-seam-and-security.md` when authoring a platform, custom host, or network service.
 
 ## Application headers
 
@@ -43,9 +44,11 @@ package [Parser, Encoder] {
 - Expose a subdirectory module cleanly from a package by writing `import Src/Widget as Widget` in `main.roc` and listing `Widget` in `package [Widget]`.
 - Embed static files at compile time with `import "config.json" as text : Str` (UTF-8 checked) or `import "icon.png" as bytes : List(U8)`.
 
-## Dependencies
+## Dependencies and compiler pins
 
 - URL packages are content-hashed `.tar.zst` bundles over HTTPS (HTTP allowed on `localhost`). Run `roc bundle main.roc ...` to produce one.
+- Prefer local path dependencies (`util: "../util/main.roc"`) for sibling packages during development before publishing a bundle.
+- Pin the compiler version per repo (`roc: "0.1.0"`). Put compiler pin upgrades in their own commit with any `roc fmt` layout diffs and regenerated `roc glue` output; do not mix them with behavior changes.
 - Inspect resolved dependencies with `roc deps main.roc`.
 - Override any URL or path dependency for one command without editing headers via `--replace-dep OLD NEW` (pass the full URL or path from `roc deps`, never the shorthand).
 
