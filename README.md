@@ -299,3 +299,7 @@ Open `http://127.0.0.1:8080` in your browser. Run `make doctor` instead of `make
 
 - [API Reference](docs/api.md) covers every factory option, theme field, control method, event callback, `attachPtySocket`, state snapshot field, and `<termigan-viewer>` attribute.
 - [Architecture Guide](docs/architecture.md) covers the four-layer boundary, `Box(Terminal)` ownership transfer, binary dirty-row frames, and all six TLA+ gateway models.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

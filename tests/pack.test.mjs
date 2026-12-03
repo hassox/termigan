@@ -25,6 +25,7 @@ try {
         "types/index.d.ts",
         "assets/logo.svg",
         "README.md",
+        "LICENSE",
         "docs/api.md",
         "docs/architecture.md",
     ];
