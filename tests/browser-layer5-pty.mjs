@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { launchChromium } from "./browser-layer1.mjs";
 
-const artifactDir = "/home/dneighman/.gemini/antigravity-cli/brain/0d051b47-8d28-422c-9e7c-8cb835a841ae/scratch";
+const artifactDir = process.env.TERMIGAN_SCREENSHOT_DIR || path.join(os.tmpdir(), "termigan-screenshots");
 fs.mkdirSync(artifactDir, { recursive: true });
 
 const vimTestFile = "/tmp/termigan_vim_verify.txt";
