@@ -1,6 +1,6 @@
 {
 	"name": "termigan",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Standalone browser terminal viewer with a pure Roc WebAssembly VT core",
 	"license": "MIT",
 	"author": "Daniel Neighman",
