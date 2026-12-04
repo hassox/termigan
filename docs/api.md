@@ -29,6 +29,7 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 | `minFontSize` | `number` | `6` | Minimum font size in CSS pixels when scaled down in `"mirror"` mode. Falsy values resolve to `6`. |
 | `fontFamily` | `string` | `"'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"` | CSS font family string used to measure cells and paint text. |
 | `theme` | `object` | `DEFAULT_THEME` | Partial or full color override object merged onto `DEFAULT_THEME`. |
+| `boldIsBright` | `boolean` | `true` | Maps bold foreground ANSI palette indices `0..7` to bright indices `8..15` when `true`. |
 | `isMac` | `boolean` | Auto-detected | Controls macOS copy and paste shortcut routes. When omitted, checks `navigator.userAgentData.platform` or `navigator.platform` against `/mac\|iphone\|ipad\|ipod/i`. |
 | `shouldHandleKey` | `function` | `undefined` | Initial key interceptor callback taking a `KeyboardEvent`. Installed when `typeof options.shouldHandleKey === "function"`. |
 
@@ -114,6 +115,36 @@ Sets `scrollOffset` to `0` and schedules a full render if `scrollOffset` changed
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
+### setTheme(theme)
+
+Merges a partial or full theme object onto `DEFAULT_THEME`, rebuilds the 256-color palette, updates `element.style.background`, syncs default foreground/background RGB colors into WebAssembly for `OSC 10/11 ; ?` queries, and schedules a full repaint without resetting terminal state or scrollback.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setFontSize(px)
+
+Updates the base font size in CSS pixels (clamped to at least `4`), refreshes measured metrics, re-runs layout (`onResize` fires in `"fit"` mode if dimensions change), and schedules a full repaint without resetting state.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setMinFontSize(px)
+
+Updates the minimum font size floor in CSS pixels for `"mirror"` mode (clamped to at least `4` and capped at base `fontSize` during layout) and re-runs layout.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setFontFamily(family)
+
+Updates the CSS font family string (ignoring blank strings), clears cached font strings, refreshes measured metrics, re-runs layout, and schedules a full repaint.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### setBoldIsBright(enabled)
+
+Toggles whether bold foreground ANSI indices `0..7` render using bright palette indices `8..15` and schedules a full repaint.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
 ### focus()
 
 Focuses the hidden `<textarea>` with `{ preventScroll: true }`.
@@ -195,7 +226,8 @@ Every event method adds `fn` to an internal `Set`. Each method returns an unsubs
 
 Registers `fn(bytes)` to receive `Uint8Array` payloads intended for the remote terminal backend. Termigan emits `"input"` from these sources:
 
-- Encoded keys and typed characters from the focused `<textarea>`.
+- Encoded keys and typed characters from the focused `<textarea>` (honoring active Kitty keyboard protocol flags `CSI > / = / < / ? u` and xterm `modifyOtherKeys` `CSI > 4 ; m` / `CSI ? 4 m`, or legacy VT sequences when inactive).
+- Focus-in (`\x1b[I`) and focus-out (`\x1b[O`) reports when `DEC ?1004h` focus reporting is active.
 - Committed IME composition text from `compositionend`.
 - Pasted text normalized to `\r` line endings. When bracketed paste mode is active, raw `0x1b` (`ESC`) and UTF-8 C1 CSI (`[0xc2, 0x9b]`) sequences (including synthesized pairs across stripped `0x1b` bytes) are stripped before wrapping in `\x1b[200~` and `\x1b[201~`, while all valid multibyte UTF-8 characters (including those containing continuation byte `0x9b`) remain intact.
 - Mouse button, drag motion (`?1002h`/`?1003h`), and unpressed hover motion (`?1003h`, `button = 3`, code `35` inside the canvas) sequences when DEC mouse mode is active and `Shift` is not held, deduplicating consecutive identical `(col, row, button, mods)` motion events. The browser `contextmenu` is suppressed while mouse mode is active unless `Shift` is held.
@@ -232,6 +264,12 @@ Registers `fn(expanded)` to run when `setExpanded(expanded)` changes the expande
 ### onTitleChange(fn)
 
 Registers `fn(title)` to run at frame flush when an OSC `0` or OSC `2` sequence changes the terminal title sequence counter. Receives the UTF-8 title `string`.
+
+- **Returns.** Unsubscribe function.
+
+### onBell(fn)
+
+Registers `fn()` to run at frame flush when C0 `BEL` (`0x07`) increments the bell sequence counter (coalesced per frame; OSC strings terminated by `BEL` do not emit `onBell`).
 
 - **Returns.** Unsubscribe function.
 

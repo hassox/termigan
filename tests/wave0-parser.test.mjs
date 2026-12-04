@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { WasmTerminalEngine } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, readCell } from "../web/wasm-bridge.js";
 
 const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 
 function rowCodepoints(row, count) {
     const out = [];
     for (let i = 0; i < count; i++) {
-        out.push(row.cells[i].cp);
+        out.push(readCell(row, i).cp);
     }
     return out;
 }
 
 function visibleCodepoints(row) {
     const out = [];
-    for (const cell of row.cells) {
+    for (let i = 0; i < row.cols; i++) {
+        const cell = readCell(row, i);
         if (cell.width > 0) {
             out.push(cell.cp);
         }
@@ -68,20 +69,20 @@ async function run() {
     engine.reset();
     engine.write(new Uint8Array([0xc3, 0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x41]));
     frame = engine.render(0, true);
-    assert.equal(frame.dirtyRows[0].cells[0].cp, 0xfffd);
-    assert.equal(frame.dirtyRows[0].cells[0].fgKind, 0);
-    assert.equal(frame.dirtyRows[0].cells[1].cp, 0x41);
-    assert.equal(frame.dirtyRows[0].cells[1].fgKind, 1);
-    assert.equal(frame.dirtyRows[0].cells[1].fgR, 1);
+    assert.equal(readCell(frame.dirtyRows[0], 0).cp, 0xfffd);
+    assert.equal(readCell(frame.dirtyRows[0], 0).fgKind, 0);
+    assert.equal(readCell(frame.dirtyRows[0], 1).cp, 0x41);
+    assert.equal(readCell(frame.dirtyRows[0], 1).fgKind, 1);
+    assert.equal(readCell(frame.dirtyRows[0], 1).fgR, 1);
 
     engine.reset();
     engine.write(new Uint8Array([0xe2, 0x82]));
     engine.write(new Uint8Array([0x1b, 0x5b, 0x31, 0x6d, 0x42]));
     frame = engine.render(0, true);
-    assert.equal(frame.dirtyRows[0].cells[0].cp, 0xfffd);
-    assert.equal(frame.dirtyRows[0].cells[0].attrs, 0);
-    assert.equal(frame.dirtyRows[0].cells[1].cp, 0x42);
-    assert.equal(frame.dirtyRows[0].cells[1].attrs, 1);
+    assert.equal(readCell(frame.dirtyRows[0], 0).cp, 0xfffd);
+    assert.equal(readCell(frame.dirtyRows[0], 0).attrs, 0);
+    assert.equal(readCell(frame.dirtyRows[0], 1).cp, 0x42);
+    assert.equal(readCell(frame.dirtyRows[0], 1).attrs, 1);
 
     engine.reset();
     engine.write(new Uint8Array([0xed]));
@@ -98,13 +99,13 @@ async function run() {
     engine.write("\x1b[48:2:40:50:60mE");
     engine.write("\x1b[38:5:196;48:5:27mF");
     frame = engine.render(0, true);
-    const r0 = frame.dirtyRows[0].cells;
-    assert.deepEqual([r0[0].fgKind, r0[0].fgR, r0[0].fgG, r0[0].fgB], [2, 255, 0, 128]);
-    assert.deepEqual([r0[1].fgKind, r0[1].fgR, r0[1].fgG, r0[1].fgB], [2, 12, 34, 56]);
-    assert.deepEqual([r0[2].fgKind, r0[2].fgR, r0[2].fgG, r0[2].fgB], [2, 255, 0, 128]);
-    assert.deepEqual([r0[3].bgKind, r0[3].bgR, r0[3].bgG, r0[3].bgB], [2, 10, 20, 30]);
-    assert.deepEqual([r0[4].bgKind, r0[4].bgR, r0[4].bgG, r0[4].bgB], [2, 40, 50, 60]);
-    assert.deepEqual([r0[5].fgKind, r0[5].fgR, r0[5].bgKind, r0[5].bgR], [1, 196, 1, 27]);
+    const r0 = frame.dirtyRows[0];
+    assert.deepEqual([readCell(r0, 0).fgKind, readCell(r0, 0).fgR, readCell(r0, 0).fgG, readCell(r0, 0).fgB], [2, 255, 0, 128]);
+    assert.deepEqual([readCell(r0, 1).fgKind, readCell(r0, 1).fgR, readCell(r0, 1).fgG, readCell(r0, 1).fgB], [2, 12, 34, 56]);
+    assert.deepEqual([readCell(r0, 2).fgKind, readCell(r0, 2).fgR, readCell(r0, 2).fgG, readCell(r0, 2).fgB], [2, 255, 0, 128]);
+    assert.deepEqual([readCell(r0, 3).bgKind, readCell(r0, 3).bgR, readCell(r0, 3).bgG, readCell(r0, 3).bgB], [2, 10, 20, 30]);
+    assert.deepEqual([readCell(r0, 4).bgKind, readCell(r0, 4).bgR, readCell(r0, 4).bgG, readCell(r0, 4).bgB], [2, 40, 50, 60]);
+    assert.deepEqual([readCell(r0, 5).fgKind, readCell(r0, 5).fgR, readCell(r0, 5).bgKind, readCell(r0, 5).bgR], [1, 196, 1, 27]);
 
     engine.reset();
     for (let style = 1; style <= 5; style++) {
@@ -113,14 +114,14 @@ async function run() {
     engine.write("\x1b[4:0mN");
     engine.write("\x1b[4:3mC\x1b[4:mO\x1b[4:6mK");
     frame = engine.render(0, true);
-    const uRow = frame.dirtyRows[0].cells;
+    const uRow = frame.dirtyRows[0];
     for (let i = 0; i < 5; i++) {
-        assert.equal(uRow[i].attrs, 8);
+        assert.equal(readCell(uRow, i).attrs, 8);
     }
-    assert.equal(uRow[5].attrs, 0);
-    assert.equal(uRow[6].attrs, 8);
-    assert.equal(uRow[7].attrs, 0);
-    assert.equal(uRow[8].attrs, 0);
+    assert.equal(readCell(uRow, 5).attrs, 0);
+    assert.equal(readCell(uRow, 6).attrs, 8);
+    assert.equal(readCell(uRow, 7).attrs, 0);
+    assert.equal(readCell(uRow, 8).attrs, 0);
 
     engine.reset();
     engine.write("\x1b[1;4:3;38:2::255:100:0;48;5;200mX");
@@ -131,23 +132,23 @@ async function run() {
     engine.write("\x1b[1;3;38:2::1:2:3m\x1b[:2;1mQ");
     engine.write("\x1b[0;1;38;2;11;22;33;48;5;99mT");
     frame = engine.render(0, true);
-    const mRow = frame.dirtyRows[0].cells;
-    assert.equal(mRow[0].attrs, 9);
-    assert.deepEqual([mRow[0].fgKind, mRow[0].fgR, mRow[0].fgG, mRow[0].fgB], [2, 255, 100, 0]);
-    assert.deepEqual([mRow[0].bgKind, mRow[0].bgR], [1, 200]);
-    assert.equal(mRow[1].attrs, 9);
-    assert.deepEqual([mRow[1].fgKind, mRow[1].fgR, mRow[1].fgG, mRow[1].fgB], [2, 0, 200, 50]);
-    assert.equal(mRow[2].fgKind, 0);
-    assert.equal(mRow[2].attrs, 1);
-    assert.equal(mRow[3].fgKind, 0);
-    assert.equal(mRow[3].attrs, 4);
-    assert.equal(mRow[4].fgKind, 0);
-    assert.equal(mRow[4].attrs, 32);
-    assert.equal(mRow[5].fgKind, 0);
-    assert.equal(mRow[5].attrs, 1);
-    assert.equal(mRow[6].attrs, 1);
-    assert.deepEqual([mRow[6].fgKind, mRow[6].fgR, mRow[6].fgG, mRow[6].fgB], [2, 11, 22, 33]);
-    assert.deepEqual([mRow[6].bgKind, mRow[6].bgR], [1, 99]);
+    const mRow = frame.dirtyRows[0];
+    assert.equal(readCell(mRow, 0).attrs, 9);
+    assert.deepEqual([readCell(mRow, 0).fgKind, readCell(mRow, 0).fgR, readCell(mRow, 0).fgG, readCell(mRow, 0).fgB], [2, 255, 100, 0]);
+    assert.deepEqual([readCell(mRow, 0).bgKind, readCell(mRow, 0).bgR], [1, 200]);
+    assert.equal(readCell(mRow, 1).attrs, 9);
+    assert.deepEqual([readCell(mRow, 1).fgKind, readCell(mRow, 1).fgR, readCell(mRow, 1).fgG, readCell(mRow, 1).fgB], [2, 0, 200, 50]);
+    assert.equal(readCell(mRow, 2).fgKind, 0);
+    assert.equal(readCell(mRow, 2).attrs, 1);
+    assert.equal(readCell(mRow, 3).fgKind, 0);
+    assert.equal(readCell(mRow, 3).attrs, 4);
+    assert.equal(readCell(mRow, 4).fgKind, 0);
+    assert.equal(readCell(mRow, 4).attrs, 32);
+    assert.equal(readCell(mRow, 5).fgKind, 0);
+    assert.equal(readCell(mRow, 5).attrs, 1);
+    assert.equal(readCell(mRow, 6).attrs, 1);
+    assert.deepEqual([readCell(mRow, 6).fgKind, readCell(mRow, 6).fgR, readCell(mRow, 6).fgG, readCell(mRow, 6).fgB], [2, 11, 22, 33]);
+    assert.deepEqual([readCell(mRow, 6).bgKind, readCell(mRow, 6).bgR], [1, 99]);
 
     engine.reset();
     const chunked = new TextEncoder().encode("\x1b[38:2::7:8:9mS");
@@ -157,11 +158,11 @@ async function run() {
     engine.write("\x1b[0;38:2:0:9:8:7:1:2:3:4:5:6;1mP");
     engine.write("\x1b[0;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;38:2::99:88:77mR");
     frame = engine.render(0, true);
-    const cRow = frame.dirtyRows[0].cells;
-    assert.deepEqual([cRow[0].cp, cRow[0].fgKind, cRow[0].fgR, cRow[0].fgG, cRow[0].fgB], [0x53, 2, 7, 8, 9]);
-    assert.deepEqual([cRow[1].cp, cRow[1].attrs, cRow[1].fgKind, cRow[1].fgR, cRow[1].fgG, cRow[1].fgB], [0x50, 1, 2, 9, 8, 7]);
-    assert.equal(cRow[2].cp, 0x52);
-    assert.equal(cRow[2].fgKind, 0);
+    const cRow = frame.dirtyRows[0];
+    assert.deepEqual([readCell(cRow, 0).cp, readCell(cRow, 0).fgKind, readCell(cRow, 0).fgR, readCell(cRow, 0).fgG, readCell(cRow, 0).fgB], [0x53, 2, 7, 8, 9]);
+    assert.deepEqual([readCell(cRow, 1).cp, readCell(cRow, 1).attrs, readCell(cRow, 1).fgKind, readCell(cRow, 1).fgR, readCell(cRow, 1).fgG, readCell(cRow, 1).fgB], [0x50, 1, 2, 9, 8, 7]);
+    assert.equal(readCell(cRow, 2).cp, 0x52);
+    assert.equal(readCell(cRow, 2).fgKind, 0);
 
     engine.dispose();
     assert.equal(engine.liveBytes(), 0);

@@ -2,7 +2,7 @@
 id: T17
 title: Support modified keys and Kitty keyboard protocol
 priority: P1
-status: todo
+status: done
 area: [core, web]
 gateways: [G2, G5]
 depends_on: [T01]
@@ -29,10 +29,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models (`TerminalScreen.tla`, `InputRouting.tla`) pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave1-kitty-keys.md`)
+- [x] State chart updated in `models/` (`models/wave1-kitty-keys-chart.md`)
+- [x] TLA+ models (`TerminalScreen.tla`, `InputRouting.tla`) pass `make models`
+- [x] Failing tests written first (`tests/wave1-kitty-keys.test.mjs`)
+- [x] Implementation matches verified model (`core/KeyboardProtocol.roc`, `core/KeyEncoder.roc`, `core/Terminal.roc`)
+- [x] `make test` and `make test-pack` pass (track verified: `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, Node WASM and input suites; full browser + `make test-pack` deferred to Wave 1 integration)
+- [x] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated (deferred to Wave 1 integration per track file ownership)

@@ -12,6 +12,8 @@ Modes := {
 	mouse_mode : Modes.MouseMode,
 	mouse_encoding : Modes.MouseEncoding,
 	cursor_style : Modes.CursorStyle,
+	sync_output : Modes.SyncOutput,
+	focus_reporting : Modes.FocusReporting,
 }.{
 	is_eq : _
 
@@ -78,6 +80,14 @@ Modes := {
 		is_eq : _
 	}
 
+	SyncOutput := [Immediate, Synchronized].{
+		is_eq : _
+	}
+
+	FocusReporting := [Disabled, Enabled].{
+		is_eq : _
+	}
+
 	CursorStyle := [
 		Default,
 		BlinkingBlock,
@@ -130,6 +140,8 @@ Modes := {
 		mouse_mode: Modes.MouseMode.Off,
 		mouse_encoding: Modes.MouseEncoding.Legacy,
 		cursor_style: Modes.CursorStyle.SteadyBlock,
+		sync_output: Modes.SyncOutput.Immediate,
+		focus_reporting: Modes.FocusReporting.Disabled,
 	}
 
 	active_charset_kind : Modes -> Modes.Charset

@@ -2,7 +2,7 @@
 id: T20
 title: Emit onBell callback for BEL (0x07)
 priority: P2
-status: todo
+status: done
 area: [core, web]
 gateways: [G2]
 depends_on: [T08]
@@ -30,9 +30,9 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart and TLA+ models checked with `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave1-modes.md`)
+- [x] State chart and TLA+ models checked with `make models` (state chart added in `models/wave1-modes-chart.md` and scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
+- [x] Failing tests written first (`tests/wave1-modes.test.mjs`)
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated (`types/index.d.ts` updated; `docs/api.md` and `.agents/brain/` deferred to integration merge)

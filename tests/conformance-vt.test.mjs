@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { WasmTerminalEngine, loadTermiganModule } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, loadTermiganModule, readCell } from "../web/wasm-bridge.js";
 
 const wasmUrl = new URL("../dist/termigan.wasm", import.meta.url);
 const wasmBytes = fs.readFileSync(wasmUrl);
@@ -8,7 +8,8 @@ const textDecoder = new TextDecoder();
 
 function rowText(row) {
     let out = "";
-    for (const cell of row.cells) {
+    for (let i = 0; i < row.cols; i++) {
+        const cell = readCell(row, i);
         if (cell.width > 0) {
             out += String.fromCodePoint(cell.cp);
         }
@@ -18,7 +19,8 @@ function rowText(row) {
 
 function rowTextRaw(row) {
     let out = "";
-    for (const cell of row.cells) {
+    for (let i = 0; i < row.cols; i++) {
+        const cell = readCell(row, i);
         if (cell.width > 0) {
             out += String.fromCodePoint(cell.cp);
         }
@@ -31,7 +33,7 @@ function allRowsText(frame) {
 }
 
 function cellAt(frame, row, col) {
-    return frame.dirtyRows[row].cells[col];
+    return readCell(frame.dirtyRows[row], col);
 }
 
 function replyString(engine) {
@@ -923,7 +925,7 @@ register("parser", "Chunk-split multibyte UTF-8, CSI, and OSC match single-chunk
             const cf = chunked.render(0, true);
             assert.equal(rowText(cf.dirtyRows[0]), rowText(sf.dirtyRows[0]));
             assert.equal(cf.cursorCol, sf.cursorCol);
-            assert.deepEqual(cf.dirtyRows[0].cells, sf.dirtyRows[0].cells);
+            assert.deepEqual(cf.dirtyRows[0].data, sf.dirtyRows[0].data);
             assert.equal(chunked.getTitle(), "Split Title");
             assert.equal(cf.titleSeq, 1);
         });

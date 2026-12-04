@@ -32,6 +32,7 @@ export interface TermiganOptions {
 	minFontSize?: number;
 	fontFamily?: string;
 	theme?: TermiganTheme;
+	boldIsBright?: boolean;
 	isMac?: boolean;
 	shouldHandleKey?: (event: KeyboardEvent) => TermiganKeyDecision;
 }
@@ -90,6 +91,11 @@ export interface TermiganViewer {
 	setRemoteSize(cols: number, rows: number): void;
 	setSizeMode(mode: TermiganSizeMode): void;
 	setExpanded(expanded: boolean): void;
+	setTheme(theme?: TermiganTheme | null): void;
+	setFontSize(px: number): void;
+	setMinFontSize(px: number): void;
+	setFontFamily(family: string): void;
+	setBoldIsBright(enabled: boolean): void;
 	setKeyInterceptor(fn: ((event: KeyboardEvent) => TermiganKeyDecision) | null): void;
 	sendKey(keySpec: TermiganKeySpec): void;
 	proposeFitSize(): TermiganSize;
@@ -101,6 +107,7 @@ export interface TermiganViewer {
 	onResize(fn: (cols: number, rows: number) => void): TermiganUnsubscribe;
 	onExpandedChange(fn: (expanded: boolean) => void): TermiganUnsubscribe;
 	onTitleChange(fn: (title: string) => void): TermiganUnsubscribe;
+	onBell(fn: () => void): TermiganUnsubscribe;
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;

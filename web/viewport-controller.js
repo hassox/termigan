@@ -1,5 +1,17 @@
 export const MAX_COLS = 1024;
 export const MAX_ROWS = 512;
+export const MIN_FONT_SIZE = 4;
+
+export function normalizeFontSize(value) {
+    if (value === null || value === "" || typeof value === "boolean") {
+        return null;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) {
+        return null;
+    }
+    return Math.max(MIN_FONT_SIZE, num);
+}
 
 export function clampDimension(value, min, max, fallback) {
     if (value === null || value === "" || typeof value === "boolean") {
@@ -23,8 +35,8 @@ export class ViewportController {
         this._expanded = false;
         this._remoteCols = clampDimension(remoteCols, 1, MAX_COLS, 80);
         this._remoteRows = clampDimension(remoteRows, 2, MAX_ROWS, 24);
-        this._baseFontSize = baseFontSize;
-        this._minFontSize = minFontSize;
+        this._baseFontSize = normalizeFontSize(baseFontSize) ?? 13;
+        this._minFontSize = normalizeFontSize(minFontSize) ?? 6;
         this._scrollbackLen = 0;
         this._scrollOffset = 0;
         this._lastEmittedFitCols = 0;
@@ -47,6 +59,14 @@ export class ViewportController {
         return this._remoteRows;
     }
 
+    get baseFontSize() {
+        return this._baseFontSize;
+    }
+
+    get minFontSize() {
+        return this._minFontSize;
+    }
+
     get scrollbackLen() {
         return this._scrollbackLen;
     }
@@ -62,6 +82,24 @@ export class ViewportController {
         this._remoteCols = nextCols;
         this._remoteRows = nextRows;
         return changed;
+    }
+
+    setBaseFontSize(px) {
+        const next = normalizeFontSize(px);
+        if (next === null || next === this._baseFontSize) {
+            return false;
+        }
+        this._baseFontSize = next;
+        return true;
+    }
+
+    setMinFontSize(px) {
+        const next = normalizeFontSize(px);
+        if (next === null || next === this._minFontSize) {
+            return false;
+        }
+        this._minFontSize = next;
+        return true;
     }
 
     setSizeMode(mode) {
@@ -132,7 +170,8 @@ export class ViewportController {
         const targetScale = Math.min(1, scaleW, scaleH);
 
         const desiredFont = this._baseFontSize * targetScale;
-        const fontSize = Math.max(this._minFontSize, Math.min(this._baseFontSize, desiredFont));
+        const effectiveMinFont = Math.min(this._minFontSize, this._baseFontSize);
+        const fontSize = Math.max(effectiveMinFont, Math.min(this._baseFontSize, desiredFont));
         const fontRatio = fontSize / this._baseFontSize;
         const nativeW = cols * (baseMetrics.cellWidth * fontRatio) + padW;
         const nativeH = rows * (baseMetrics.cellHeight * fontRatio) + padH;

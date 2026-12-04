@@ -2,7 +2,7 @@
 id: T12
 title: Replace O(n) scrollback drop_first with ring buffer
 priority: P1
-status: todo
+status: done
 area: [core]
 gateways: [G2]
 depends_on: [T09]
@@ -27,10 +27,10 @@ Once normal-screen scrollback reaches `scrollback_cap` (default 10,000), `scroll
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] `TerminalScreen.tla` passes `make models`
-- [ ] Failing/stress tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] State chart updated in `models/`
+- [x] `TerminalScreen.tla` passes `make models`
+- [x] Failing/stress tests written first
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

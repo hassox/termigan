@@ -3,11 +3,13 @@ import Codepoint
 import Color
 import Cursor
 import FrameCodec
+import KeyboardProtocol
 import KeyEncoder
 import Modes
 import Parser
 import Reflow
 import Row
+import Scrollback
 import Style
 
 EraseLineMode := [ToEnd, ToStart, All]
@@ -29,7 +31,7 @@ max_rows : U32
 max_rows = 512
 
 empty_parked_row : Row
-empty_parked_row = Row.{ cells: [], wrapped: False, dirty: False }
+empty_parked_row = Row.{ cells: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False }
 
 clamp_u32 : U32, { min : U32, max : U32 } -> U32
 clamp_u32 = |val, { min, max }| U32.min(U32.max(val, min), max)
@@ -85,8 +87,7 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 			self
 		} else {
 			var $scrollback = self.scrollback
-			# Park scrollback so self releases its reference and appends mutate in place.
-			parked = { ..self, scrollback: [] }
+			parked = { ..self, scrollback: Scrollback.init(0) }
 			should_evict = match policy {
 				EvictToScrollback =>
 					!parked.modes.is_alt_screen()
@@ -99,11 +100,7 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 			if should_evict {
 				for row_idx in 0..<lines {
 					evicted = parked.grid.get(row_idx.to_u64()) ?? crash "Terminal.scroll_region_up: evicted row out of bounds"
-					$scrollback = $scrollback.append({ ..evicted, dirty: False })
-				}
-				cap64 = parked.scrollback_cap.to_u64()
-				if $scrollback.len() > cap64 {
-					$scrollback = $scrollback.drop_first($scrollback.len() - cap64)
+					$scrollback = $scrollback.push({ ..evicted, dirty: False })
 				}
 			}
 			var $new_grid = List.with_capacity(parked.rows.to_u64())
@@ -218,7 +215,7 @@ insert_chars_in_row = |self, count| {
 						$next = set_cell_at($next, { index: last_c.to_u64(), cell: Cell.blank_with_bg(bg) })
 					}
 				}
-				Row.{ cells: $next, wrapped: False, dirty: True }
+				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -251,7 +248,7 @@ delete_chars_in_row = |self, count| {
 					}
 					$next = $next.append(cell)
 				}
-				Row.{ cells: $next, wrapped: False, dirty: True }
+				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -263,6 +260,7 @@ erase_chars_in_row = |self, count| {
 	row_idx = self.cursor.row
 	col_idx = self.cursor.col
 	end_col = U32.min(col_idx + count, self.cols)
+	cols = self.cols
 	bg = self.style.bg
 	updated = update_row_at(
 		self,
@@ -270,12 +268,13 @@ erase_chars_in_row = |self, count| {
 			row_idx,
 			update: |row| {
 				was_wrapped = row.wrapped
+				next_pad = if (end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
 				var $cells = row.cells
 				for c in col_idx..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: Cell.blank_with_bg(bg) })
 				}
-				Row.{ cells: $cells, wrapped: was_wrapped, dirty: True }
+				Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -299,18 +298,20 @@ erase_line = |self, mode| {
 		ToEnd | All => True
 		ToStart => False
 	}
+	cols = self.cols
 	updated = update_row_at(
 		self,
 		{
 			row_idx,
 			update: |row| {
 				next_wrapped = if (clears_wrap) False else row.wrapped
+				next_pad = if (clears_wrap or end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
 				var $cells = row.cells
 				for c in start_col..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: blank })
 				}
-				Row.{ cells: $cells, wrapped: next_wrapped, dirty: True }
+				Row.{ cells: $cells, wrapped: next_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -324,7 +325,9 @@ erase_display = |self, mode|
 			if self.modes.is_alt_screen() {
 				self
 			} else {
-				{ ..self, scrollback: [] }
+				sb = self.scrollback
+				parked = { ..self, scrollback: Scrollback.init(0) }
+				{ ..parked, scrollback: sb.clear() }
 			}
 		All => {
 			cleared = List.repeat(Row.blank_with_bg(self.cols, self.style.bg), self.rows.to_u64())
@@ -380,7 +383,8 @@ print_cp = |self, raw_cp| {
 						} else {
 							row.cells
 						}
-						Row.{ cells: next_cells, wrapped: True, dirty: True }
+						wrap_pad = if (should_blank_trailing) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
+						Row.{ cells: next_cells, wrapped: True, wrap_pad, dirty: True }
 					},
 				},
 			)
@@ -404,6 +408,7 @@ print_cp = |self, raw_cp| {
 				row_idx,
 				update: |row| {
 					was_wrapped = row.wrapped
+					next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else row.wrap_pad
 					var $cells = clear_wide_overlap(row.cells, { col_idx, bg: style.bg })
 					if eff_w == 2 and col_idx + 1 < cols {
 						$cells = clear_wide_overlap($cells, { col_idx: col_idx + 1, bg: style.bg })
@@ -415,7 +420,7 @@ print_cp = |self, raw_cp| {
 						cell = Cell.from_style({ cp, style, width: 1 })
 						$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell })
 					}
-					Row.{ cells: $cells, wrapped: was_wrapped, dirty: True }
+					Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 				},
 			},
 		)
@@ -459,45 +464,47 @@ exit_alt_screen = |self, restore_mode|
 		self
 	} else {
 		needs_reflow = self.saved_normal_cols != self.cols or self.saved_normal_rows != self.rows
+		sb = self.scrollback
+		saved_grid = self.saved_normal_grid
+		parked = { ..self, scrollback: Scrollback.init(0), saved_normal_grid: [] }
 		restored = if needs_reflow {
 			Reflow.reflow_normal({
-				scrollback: self.scrollback,
-				grid: self.saved_normal_grid,
-				next_cols: self.cols,
-				next_rows: self.rows,
-				scrollback_cap: self.scrollback_cap,
-				cursor: self.saved_normal_cursor,
+				scrollback: sb,
+				grid: saved_grid,
+				next_cols: parked.cols,
+				next_rows: parked.rows,
+				scrollback_cap: parked.scrollback_cap,
+				cursor: parked.saved_normal_cursor,
 			})
 		} else {
 			{
-				scrollback: self.scrollback,
-				grid: self.saved_normal_grid.map(|row| { ..row, dirty: True }),
-				cursor: self.saved_normal_cursor,
+				scrollback: sb,
+				grid: saved_grid.map(|row| { ..row, dirty: True }),
+				cursor: parked.saved_normal_cursor,
 			}
 		}
 		target_cursor = match restore_mode {
 			RestoreCursor => restored.cursor
-			KeepCursor => self.cursor
+			KeepCursor => parked.cursor
 		}
 		next_cursor = Cursor.{
-			row: clamp_u32(target_cursor.row, { min: 0, max: self.rows - 1 }),
-			col: clamp_u32(target_cursor.col, { min: 0, max: self.cols - 1 }),
+			row: clamp_u32(target_cursor.row, { min: 0, max: parked.rows - 1 }),
+			col: clamp_u32(target_cursor.col, { min: 0, max: parked.cols - 1 }),
 			pending_wrap: False,
 		}
 		next_style = match restore_mode {
-			RestoreCursor => self.saved_normal_style
-			KeepCursor => self.style
+			RestoreCursor => parked.saved_normal_style
+			KeepCursor => parked.style
 		}
 		{
-			..self,
+			..parked,
 			scrollback: restored.scrollback,
 			grid: restored.grid,
-			saved_normal_grid: [],
 			cursor: next_cursor,
 			style: next_style,
 			scroll_top: 0,
-			scroll_bottom: self.rows - 1,
-			modes: { ..self.modes, screen: Modes.ScreenBuffer.Normal },
+			scroll_bottom: parked.rows - 1,
+			modes: { ..parked.modes, screen: Modes.ScreenBuffer.Normal },
 			full_dirty: True,
 		}
 	}
@@ -567,6 +574,13 @@ apply_dec_private_mode = |self, { mode, switch }|
 			}
 			{ ..self, modes: { ..self.modes, mouse_mode } }
 		}
+		1004 => {
+			focus_reporting = match switch {
+				Enable => Modes.FocusReporting.Enabled
+				Disable => Modes.FocusReporting.Disabled
+			}
+			{ ..self, modes: { ..self.modes, focus_reporting } }
+		}
 		1006 => {
 			mouse_encoding = match switch {
 				Enable => Modes.MouseEncoding.Sgr
@@ -598,6 +612,13 @@ apply_dec_private_mode = |self, { mode, switch }|
 				Disable => Modes.PasteMode.Raw
 			}
 			{ ..self, modes: { ..self.modes, paste_mode } }
+		}
+		2026 => {
+			sync_output = match switch {
+				Enable => Modes.SyncOutput.Synchronized
+				Disable => Modes.SyncOutput.Immediate
+			}
+			{ ..self, modes: { ..self.modes, sync_output } }
 		}
 		_ => self
 	}
@@ -687,6 +708,11 @@ decrqm_private_status = |modes, mode|
 				AnyMotion => 1
 				Off | Click | ButtonMotion => 2
 			}
+		1004 =>
+			match modes.focus_reporting {
+				Enabled => 1
+				Disabled => 2
+			}
 		1006 =>
 			match modes.mouse_encoding {
 				Sgr => 1
@@ -697,6 +723,11 @@ decrqm_private_status = |modes, mode|
 			match modes.paste_mode {
 				Bracketed => 1
 				Raw => 2
+			}
+		2026 =>
+			match modes.sync_output {
+				Synchronized => 1
+				Immediate => 2
 			}
 		_ => 0
 	}
@@ -726,12 +757,45 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 			mode = param_raw(params, { index: 0, default: 0 })
 			status = decrqm_private_status(self.modes, mode)
 			append_reply(self, "\u(001b)[?${mode.to_str()};${status.to_str()}$y".to_utf8())
+		} else if intermediate == 0 and final_byte == 'u' and params.is_empty() {
+			flags = self.kb_proto.active_flags(self.modes.screen)
+			append_reply(self, "\u(001b)[?${flags.to_str()}u".to_utf8())
+		} else if intermediate == 0 and final_byte == 'm' and params == [4] {
+			level = self.kb_proto.modify_other_keys_level().to_u8()
+			append_reply(self, "\u(001b)[>4;${level.to_str()}m".to_utf8())
 		} else {
 			self
 		}
 	} else if private_prefix == '>' {
 		if final_byte == 'c' {
 			append_reply(self, "\u(001b)[>0;10;1c".to_utf8())
+		} else if intermediate == 0 and final_byte == 'u' {
+			raw_flags = param_raw(params, { index: 0, default: 0 })
+			{ ..self, kb_proto: self.kb_proto.push_flags({ screen: self.modes.screen, raw_flags }) }
+		} else if intermediate == 0 and final_byte == 'm' and params.len() <= 2 and param_raw(params, { index: 0, default: 0 }) == 4 {
+			raw_level = param_raw(params, { index: 1, default: 0 })
+			match KeyboardProtocol.ModifyOtherKeys.from_param(raw_level) {
+				Ok(level) => { ..self, kb_proto: self.kb_proto.set_modify_other_keys(level) }
+				Err(InvalidLevel) => self
+			}
+		} else {
+			self
+		}
+	} else if private_prefix == '=' {
+		if intermediate == 0 and final_byte == 'u' {
+			raw_flags = param_raw(params, { index: 0, default: 0 })
+			raw_mode = param_or(params, { index: 1, default: 1 })
+			match KeyboardProtocol.SetMode.from_param(raw_mode) {
+				Ok(mode) => { ..self, kb_proto: self.kb_proto.set_flags({ screen: self.modes.screen, raw_flags, mode }) }
+				Err(InvalidSetMode) => self
+			}
+		} else {
+			self
+		}
+	} else if private_prefix == '<' {
+		if intermediate == 0 and final_byte == 'u' {
+			count = param_or(params, { index: 0, default: 1 })
+			{ ..self, kb_proto: self.kb_proto.pop_flags({ screen: self.modes.screen, count }) }
 		} else {
 			self
 		}
@@ -971,6 +1035,7 @@ apply_osc = |self, { payload, terminator }|
 execute_c0 : Terminal, U8 -> Terminal
 execute_c0 = |self, byte|
 	match byte {
+		7 => { ..self, bell_seq: self.bell_seq + 1 }
 		13 => { ..self, cursor: { ..self.cursor, col: 0, pending_wrap: False } }
 		10 | 11 | 12 => line_feed(self)
 		8 => {
@@ -995,6 +1060,14 @@ apply_action = |self, action|
 		CsiDispatch(csi) => apply_csi(self, csi)
 		EscDispatch(esc) => apply_esc(self, esc)
 		OscDispatch(osc) => apply_osc(self, osc)
+	}
+
+apply_step_result : Terminal, Parser.StepActions -> Terminal
+apply_step_result = |self, actions|
+	match actions {
+		None => self
+		One(action) => apply_action(self, action)
+		Two(first, second) => apply_action(apply_action(self, first), second)
 	}
 
 visible_rows_for_offset : Terminal, U32 -> { visible_rows : List(Row), effective_offset : U32 }
@@ -1042,7 +1115,7 @@ Terminal :: {
 	rows : U32,
 	scrollback_cap : U32,
 	grid : List(Row),
-	scrollback : List(Row),
+	scrollback : Scrollback,
 	saved_normal_grid : List(Row),
 	saved_normal_cols : U32,
 	saved_normal_rows : U32,
@@ -1053,11 +1126,13 @@ Terminal :: {
 	cursor : Cursor,
 	style : Style,
 	modes : Modes,
+	kb_proto : KeyboardProtocol,
 	scroll_top : U32,
 	scroll_bottom : U32,
 	parser : Parser,
 	title : Str,
 	title_seq : U32,
+	bell_seq : U32,
 	pending_replies : List(U8),
 	default_fg : RgbColor,
 	default_bg : RgbColor,
@@ -1073,7 +1148,7 @@ Terminal :: {
 			rows: clamped_rows,
 			scrollback_cap,
 			grid: List.repeat(Row.blank(clamped_cols), clamped_rows.to_u64()),
-			scrollback: [],
+			scrollback: Scrollback.init(scrollback_cap.to_u64()),
 			saved_normal_grid: [],
 			saved_normal_cols: clamped_cols,
 			saved_normal_rows: clamped_rows,
@@ -1084,11 +1159,13 @@ Terminal :: {
 			cursor: Cursor.origin,
 			style: Style.default,
 			modes: Modes.default,
+			kb_proto: KeyboardProtocol.default,
 			scroll_top: 0,
 			scroll_bottom: clamped_rows - 1,
 			parser: Parser.init,
 			title: "",
 			title_seq: 0,
+			bell_seq: 0,
 			pending_replies: [],
 			default_fg: default_theme_fg,
 			default_bg: default_theme_bg,
@@ -1115,8 +1192,14 @@ Terminal :: {
 	title_seq : Terminal -> U32
 	title_seq = |self| self.title_seq
 
+	bell_seq : Terminal -> U32
+	bell_seq = |self| self.bell_seq
+
 	scrollback_len : Terminal -> U64
 	scrollback_len = |self| self.scrollback.len()
+
+	evicted_count : Terminal -> U32
+	evicted_count = |self| self.scrollback.evicted_u32()
 
 	grid_len : Terminal -> U64
 	grid_len = |self| self.grid.len()
@@ -1137,12 +1220,14 @@ Terminal :: {
 
 	write : Terminal, List(U8) -> Terminal
 	write = |self, bytes| {
-		fed = self.parser.feed(bytes)
-		var $term = { ..self, parser: fed.parser }
-		for action in fed.actions {
-			$term = apply_action($term, action)
+		var $parser = self.parser
+		var $term = { ..self, parser: Parser.init }
+		for byte in bytes {
+			{ parser: next_parser, actions } = Parser.step($parser, byte)
+			$parser = next_parser
+			$term = apply_step_result($term, actions)
 		}
-		$term
+		{ ..$term, parser: $parser }
 	}
 
 	cell_at : Terminal, { row : U32, col : U32 } -> Try(Cell, [OutOfBounds])
@@ -1153,7 +1238,7 @@ Terminal :: {
 	}
 
 	encode_key : Terminal, { key : Str, mods : U8 } -> List(U8)
-	encode_key = |self, { key, mods }| KeyEncoder.encode_key({ key, mods, modes: self.modes })
+	encode_key = |self, { key, mods }| KeyEncoder.encode_key({ key, mods, modes: self.modes, kb_proto: self.kb_proto })
 
 	encode_paste : Terminal, List(U8) -> List(U8)
 	encode_paste = |self, bytes| KeyEncoder.encode_paste({ bytes, modes: self.modes })
@@ -1200,24 +1285,27 @@ Terminal :: {
 				full_dirty: True,
 			}
 		} else {
+			sb = self.scrollback
+			grid = self.grid
+			parked = { ..self, scrollback: Scrollback.init(0), grid: [] }
 			res = Reflow.reflow_normal({
-				scrollback: self.scrollback,
-				grid: self.grid,
+				scrollback: sb,
+				grid,
 				next_cols,
 				next_rows,
-				scrollback_cap: self.scrollback_cap,
-				cursor: self.cursor,
+				scrollback_cap: parked.scrollback_cap,
+				cursor: parked.cursor,
 			})
 			{
-				..self,
+				..parked,
 				cols: next_cols,
 				rows: next_rows,
 				scrollback: res.scrollback,
 				grid: res.grid,
 				cursor: res.cursor,
 				saved_cursor: Cursor.{
-					row: clamp_u32(self.saved_cursor.row, { min: 0, max: next_rows - 1 }),
-					col: clamp_u32(self.saved_cursor.col, { min: 0, max: next_cols - 1 }),
+					row: clamp_u32(parked.saved_cursor.row, { min: 0, max: next_rows - 1 }),
+					col: clamp_u32(parked.saved_cursor.col, { min: 0, max: next_cols - 1 }),
 					pending_wrap: False,
 				},
 				scroll_top: 0,
@@ -1250,27 +1338,31 @@ Terminal :: {
 				row = row_by_abs_index(self, r.to_u64())
 				col_start = if (r == sr) sc else 0
 				raw_col_end = if (r == er) ec else max_c
-				if !row.wrapped or r == er {
-					var $trimmed = col_start
-					for scan in col_start..=raw_col_end {
-						cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
-						if cell.cp != ' ' or cell.width == 0 {
-							$trimmed = scan + 1
+				has_wide_pad = row.wrapped and row.wrap_pad == Row.WrapPad.WideCharPad and max_c > 0
+				eff_end = if (has_wide_pad and raw_col_end == max_c) max_c - 1 else raw_col_end
+				if eff_end >= col_start {
+					if !row.wrapped or r == er {
+						var $trimmed = col_start
+						for scan in col_start..=eff_end {
+							cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
+							if cell.cp != ' ' or cell.width == 0 {
+								$trimmed = scan + 1
+							}
 						}
-					}
-					if $trimmed > col_start {
-						for c in col_start..<$trimmed {
-							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
+						if $trimmed > col_start {
+							for c in col_start..<$trimmed {
+								cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
+								if cell.width > 0 {
+									$out = Codepoint.append_utf8($out, cell.cp)
+								}
+							}
+						}
+					} else {
+						for c in col_start..=eff_end {
+							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
 							if cell.width > 0 {
 								$out = Codepoint.append_utf8($out, cell.cp)
 							}
-						}
-					}
-				} else {
-					for c in col_start..=raw_col_end {
-						cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
-						if cell.width > 0 {
-							$out = Codepoint.append_utf8($out, cell.cp)
 						}
 					}
 				}
@@ -1299,6 +1391,8 @@ Terminal :: {
 			scrollback_len: self.scrollback.len().to_u32_wrap(),
 			scroll_offset: view.effective_offset,
 			title_seq: self.title_seq,
+			bell_seq: self.bell_seq,
+			evicted_count: self.scrollback.evicted_u32(),
 			mode: emit_mode,
 		})
 		next_term = if view.effective_offset == 0 {
@@ -1340,11 +1434,11 @@ expect {
 	c.cp == 233 and t.cursor().col == 1
 }
 
-## FullFrame render emits the 36-byte header plus encoded row payloads.
+## FullFrame render emits the 44-byte header plus encoded row payloads.
 expect {
 	t = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 100 }).write("A".to_utf8())
 	rendered = t.render({ scroll_offset: 0, mode: FrameCodec.RenderMode.FullFrame })
-	rendered.frame.len() > 36
+	rendered.frame.len() > 44
 }
 
 ## cell_at returns Err(OutOfBounds) at or past rows or cols boundaries.
@@ -1491,7 +1585,112 @@ expect {
 ## DECRQM reports set (1), reset (2), and unrecognized (0) for private and ANSI modes.
 expect {
 	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
-		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
+		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?1004$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[?9999$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
 	taken = t0.take_replies()
-	taken.replies == "\u(001b)[?1;1$y\u(001b)[?2004;2$y\u(001b)[?2026;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
+	taken.replies == "\u(001b)[?1;1$y\u(001b)[?1004;2$y\u(001b)[?2004;2$y\u(001b)[?2026;2$y\u(001b)[?9999;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+	t_on = t0.write("\u(001b)[?2026h\u(001b)[?1004h".to_utf8())
+	t_inter = t_on.write("\u(001b)[?2026$l\u(001b)[?1004$l".to_utf8())
+	q_on = t_inter.write("\u(001b)[?2026$p\u(001b)[?1004$p".to_utf8()).take_replies()
+	t_off = t_on.write("\u(001b)[?2026l\u(001b)[?1004l".to_utf8())
+	q_off = t_off.write("\u(001b)[?2026$p\u(001b)[?1004$p".to_utf8()).take_replies()
+	t_reset = t_on.reset()
+	t_ris = t_on.write("\u(001b)c".to_utf8())
+	t0.modes().sync_output == Modes.SyncOutput.Immediate
+		and t0.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and t_on.modes().sync_output == Modes.SyncOutput.Synchronized
+		and t_on.modes().focus_reporting == Modes.FocusReporting.Enabled
+		and t_inter.modes().sync_output == Modes.SyncOutput.Synchronized
+		and t_inter.modes().focus_reporting == Modes.FocusReporting.Enabled
+		and q_on.replies == "\u(001b)[?2026;1$y\u(001b)[?1004;1$y".to_utf8()
+		and t_off.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_off.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and q_off.replies == "\u(001b)[?2026;2$y\u(001b)[?1004;2$y".to_utf8()
+		and t_reset.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_reset.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and t_ris.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_ris.modes().focus_reporting == Modes.FocusReporting.Disabled
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+	t_osc = t0.write("\u(001b)]0;T0\u(0007)\u(001b)]2;T2\u(0007)\u(001b)]10;?\u(0007)".to_utf8())
+	t_bel = t_osc.write("\u(0007)A\u(0007)\u(001b)[3\u(0007)1m".to_utf8())
+	rendered = t_bel.render({ scroll_offset: 0, mode: FrameCodec.RenderMode.DirtyOnly })
+	t_reset = t_bel.reset()
+	t_ris = t_bel.write("\u(001b)c".to_utf8())
+	t0.bell_seq() == 0
+		and t_osc.bell_seq() == 0
+		and t_osc.title_seq() == 2
+		and t_bel.bell_seq() == 3
+		and rendered.frame.get(36) == Ok(3)
+		and rendered.frame.get(37) == Ok(0)
+		and rendered.frame.get(40) == Ok(0)
+		and t_reset.bell_seq() == 0
+		and t_ris.bell_seq() == 0
+}
+
+## Terminal.evicted_count advances monotonically on overwrite, CSI 3 J, and reflow overflow, ignoring alt CSI 3 J.
+expect {
+	t0 = Terminal.init({ cols: 8, rows: 2, scrollback_cap: 3 })
+		.write("L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6".to_utf8())
+	t_alt_clear = t0.write("\u(001b)[?1049hALT\u(001b)[3J\u(001b)[?1049l".to_utf8())
+	t_clear = t_alt_clear.write("\u(001b)[3J".to_utf8())
+	t_reflow = Terminal.init({ cols: 8, rows: 2, scrollback_cap: 3 })
+		.write("ABCDEF\r\nGHIJKL\r\nMNOPQR\r\nSTUVWX\r\nYZ0123".to_utf8())
+		.resize({ cols: 3, rows: 2 })
+	t_zero = Terminal.init({ cols: 8, rows: 3, scrollback_cap: 0 })
+		.write("A\r\nB\r\nC\r\nD\r\nE".to_utf8())
+		.resize({ cols: 4, rows: 2 })
+	t0.scrollback_len() == 3
+		and t0.evicted_count() == 2
+		and t_alt_clear.scrollback_len() == 3
+		and t_alt_clear.evicted_count() == 2
+		and t_clear.scrollback_len() == 0
+		and t_clear.evicted_count() == 5
+		and t_clear.reset().evicted_count() == 0
+		and t_reflow.scrollback_len() == 3
+		and t_reflow.evicted_count() == 5
+		and t_zero.scrollback_len() == 0
+		and t_zero.evicted_count() == 0
+}
+
+## Wide CJK wrap padding omits synthetic trailing blank on odd-width reflow and extract_text while keeping literal spaces.
+expect {
+	t_direct = Terminal.init({ cols: 5, rows: 3, scrollback_cap: 10 }).write("中界日本".to_utf8())
+	t_reflow = Terminal.init({ cols: 10, rows: 3, scrollback_cap: 10 })
+		.write("中界日本".to_utf8())
+		.resize({ cols: 5, rows: 3 })
+	t_widened = t_reflow.resize({ cols: 10, rows: 3 })
+	t_spaced = Terminal.init({ cols: 10, rows: 3, scrollback_cap: 10 })
+		.write("中界 日本".to_utf8())
+		.resize({ cols: 5, rows: 3 })
+		.resize({ cols: 10, rows: 3 })
+	t_overwritten = t_direct.write("\u(001b)[1;5HX".to_utf8())
+	t_direct.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界日本".to_utf8()
+		and t_reflow.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界日本".to_utf8()
+		and t_widened.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界日本".to_utf8()
+		and t_spaced.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界 日本".to_utf8()
+		and t_overwritten.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界X日本".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?u\u(001b)[>1u\u(001b)[?u\u(001b)[=8;2u\u(001b)[?u\u(001b)[?1049h\u(001b)[?u\u(001b)[>4u\u(001b)[?u\u(001b)[?1049l\u(001b)[?u\u(001b)[<1u\u(001b)[?u".to_utf8())
+	t0.take_replies().replies
+		== "\u(001b)[?0u\u(001b)[?1u\u(001b)[?9u\u(001b)[?0u\u(001b)[?4u\u(001b)[?9u\u(001b)[?0u".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?4m\u(001b)[>4;2m\u(001b)[?4m\u(001b)[>4;9m\u(001b)[?4m".to_utf8())
+	t1 = t0.write("\u(001b)[>1u".to_utf8())
+	t2 = t1.reset().write("\u(001b)[?u\u(001b)[?4m".to_utf8())
+	t0.take_replies().replies == "\u(001b)[>4;0m\u(001b)[>4;2m\u(001b)[>4;2m".to_utf8()
+		and t0.encode_key({ key: "i", mods: 4 }) == "\u(001b)[27;5;105~".to_utf8()
+		and t1.encode_key({ key: "i", mods: 4 }) == "\u(001b)[105;5u".to_utf8()
+		and t2.take_replies().replies == "\u(001b)[?0u\u(001b)[>4;0m".to_utf8()
 }
