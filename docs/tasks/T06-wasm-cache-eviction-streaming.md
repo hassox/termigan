@@ -2,7 +2,7 @@
 id: T06
 title: Evict failed WASM fetch cache entries and prefer streaming compile
 priority: P1
-status: todo
+status: done
 area: [web]
 gateways: [G3]
 depends_on: []
@@ -24,8 +24,8 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] Failing tests written first
-- [ ] Implementation matches requirements
-- [ ] `make test` and `make test-pack` pass
-- [ ] `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] Failing tests written first
+- [x] Implementation matches requirements
+- [x] `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave0-web.test.mjs`, and `make test-pack` pass (`make test-browser` deferred to integration)
+- [ ] `.agents/brain/` notes updated (deferred to integration merge)

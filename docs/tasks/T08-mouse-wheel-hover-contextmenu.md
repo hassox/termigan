@@ -2,7 +2,7 @@
 id: T08
 title: Fix mouse wheel, hover (?1003h), motion dedup, and right-click menu
 priority: P1
-status: todo
+status: done
 area: [core, web]
 gateways: [G2, G4, G5]
 depends_on: []
@@ -33,10 +33,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models (`ViewportDisplay.tla`, `InputRouting.tla`) pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs (`docs/architecture.md`, `docs/api.md`) and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] State chart updated in `models/`
+- [x] TLA+ models (`ViewportDisplay.tla`, `InputRouting.tla`) pass `make models`
+- [x] Failing tests written first
+- [x] Implementation matches verified model
+- [x] `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave0-web.test.mjs`, and `make test-pack` pass (`make test-browser` deferred to integration)
+- [ ] Public docs (`docs/architecture.md`, `docs/api.md`) and `.agents/brain/` notes updated (deferred to integration merge)
