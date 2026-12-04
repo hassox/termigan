@@ -1392,7 +1392,7 @@ Terminal :: {
 			scroll_offset: view.effective_offset,
 			title_seq: self.title_seq,
 			bell_seq: self.bell_seq,
-			evicted_count: 0,
+			evicted_count: self.scrollback.evicted_u32(),
 			mode: emit_mode,
 		})
 		next_term = if view.effective_offset == 0 {

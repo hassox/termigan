@@ -311,14 +311,17 @@ encode_modify_other_key = |{ key, mods, modes, level }| {
 }
 
 encode_sgr_mouse : { button_code : U32, col : U32, row : U32, suffix : Str } -> List(U8)
-encode_sgr_mouse = |{ button_code, col, row, suffix }|
-	"\u(001b)[<${button_code.to_str()};${(col + 1).to_str()};${(row + 1).to_str()}${suffix}".to_utf8()
+encode_sgr_mouse = |{ button_code, col, row, suffix }| {
+	col1 = col.to_u64() + 1
+	row1 = row.to_u64() + 1
+	"\u(001b)[<${button_code.to_str()};${col1.to_str()};${row1.to_str()}${suffix}".to_utf8()
+}
 
 encode_legacy_mouse : { button_code : U32, col : U32, row : U32 } -> List(U8)
 encode_legacy_mouse = |{ button_code, col, row }| {
 	cb = (button_code + 32).to_u8_wrap()
-	cx = U32.min(col + 33, 255).to_u8_wrap()
-	cy = U32.min(row + 33, 255).to_u8_wrap()
+	cx = (U32.min(col, 222) + 33).to_u8_wrap()
+	cy = (U32.min(row, 222) + 33).to_u8_wrap()
 	[0x1b, '[', 'M', cb, cx, cy]
 }
 

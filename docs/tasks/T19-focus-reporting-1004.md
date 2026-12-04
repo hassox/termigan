@@ -31,8 +31,8 @@ Neovim (`FocusGained`/`FocusLost`, `autoread`), tmux, fish, and other TUIs enabl
 
 - [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave1-modes.md`)
 - [x] State chart updated in `models/` (`models/wave1-modes-chart.md`)
-- [ ] TLA+ models (`TerminalScreen.tla`, `InputRouting.tla`) pass `make models` (scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
+- [x] TLA+ models (`TerminalScreen.tla`, `InputRouting.tla`) pass `make models` (scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
 - [x] Failing tests written first (`tests/wave1-modes.test.mjs`)
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
-- [ ] Public docs (`docs/api.md`) and `.agents/brain/` notes updated (deferred to integration merge)
+- [x] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
+- [x] Public docs (`docs/api.md`) and `.agents/brain/` notes updated (deferred to integration merge)

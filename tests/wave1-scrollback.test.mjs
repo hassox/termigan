@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { WasmTerminalEngine, loadTermiganModule } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, loadTermiganModule, readCell } from "../web/wasm-bridge.js";
 
 const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 const encoder = new TextEncoder();
 
 function rowToString(row) {
     let out = "";
-    for (const cell of row.cells) {
+    for (let c = 0; c < row.cols; c++) {
+        const cell = readCell(row, c);
         if (cell.width > 0) {
             out += String.fromCodePoint(cell.cp);
         }
@@ -200,8 +201,8 @@ async function testOddWidthCjkReflowAndExtract(mod) {
         let frame = engine.render(0, true);
         assert.equal(rowToString(frame.dirtyRows[0]), "\u4e2d\u754c");
         assert.equal(frame.dirtyRows[0].wrapped, true);
-        assert.equal(frame.dirtyRows[0].cells[4].cp, 32);
-        assert.equal(frame.dirtyRows[0].cells[4].width, 1);
+        assert.equal(readCell(frame.dirtyRows[0], 4).cp, 32);
+        assert.equal(readCell(frame.dirtyRows[0], 4).width, 1);
         assert.equal(rowToString(frame.dirtyRows[1]), "\u65e5\u672c");
         assert.equal(frame.dirtyRows[1].wrapped, false);
         assert.equal(engine.getText(0, 0, 1, 4), "\u4e2d\u754c\u65e5\u672c");

@@ -1,6 +1,6 @@
 # Termigan architecture
 
-Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 126,666 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
+Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 228,133 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
 
 ## Four-layer boundary
 
@@ -27,7 +27,9 @@ C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platfor
     |  Box(Terminal) ownership transfer into pure functions
     v
 Pure Roc VT Engine (app/main.roc, core/)
-    |-- core/Parser.roc             opaque bounded UTF-8, CSI, ESC, and OSC parser
+    |-- core/Parser.roc             opaque streaming UTF-8, CSI (: subparams), ESC, and OSC parser
+    |-- core/Scrollback.roc         opaque O(1) ring-buffer scrollback with monotonic eviction count
+    |-- core/KeyboardProtocol.roc   opaque bounded per-screen Kitty stacks and modifyOtherKeys state
     |-- core/Terminal.roc           opaque normal and alternate screens, scrollback, text extraction
     |-- core/Codepoint.roc          cell width, DEC special graphics, and UTF-8 encoding
     |-- core/Style.roc              SGR attribute/color parsing and bit flags
@@ -87,8 +89,8 @@ As recorded in [decisions/0001-roc-wasm-architecture.md](decisions/0001-roc-wasm
 
 Instead, `FrameCodec.encode_frame` writes one compact little-endian byte array per `requestAnimationFrame` flush, and `decodeFrame` in [web/wasm-bridge.js](../web/wasm-bridge.js) reads it with `DataView`:
 
-- **36-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte (`28`), `cursorStyle` (`29`), `mouseMode` (`30`: `0` = `Off`, `1` = `Click`, `2` = `ButtonMotion`, `3` = `AnyMotion`), one reserved byte (`31`), and `titleSeq` (`32..35`). The mode flag byte packs `cursorVisible`, `altScreen`, `appCursorKeys`, `bracketedPaste`, `mouseActive`, and `sgrMouse`.
-- **Dirty rows.** Only dirty rows follow the header unless the viewport is scrolled back or forced full. Each row uses `5 + cols * 16` bytes for a `U32` `rowIndex`, a `U8` wrap flag, and `cols` 16-byte cell records. Each cell record packs `cp`, a 4-byte foreground color, a 4-byte background color, `U16` attributes, `U8` width, and one padding byte.
+- **44-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte (`28`), `cursorStyle` (`29`), `mouseMode` (`30`: `0` = `Off`, `1` = `Click`, `2` = `ButtonMotion`, `3` = `AnyMotion`), one reserved byte (`31`), `titleSeq` (`32..35`), `bellSeq` (`36..39`), and `evictedCount` (`40..43`). The mode flag byte packs `cursorVisible` (`1`), `altScreen` (`2`), `appCursorKeys` (`4`), `bracketedPaste` (`8`), `mouseActive` (`16`), `sgrMouse` (`32`), `syncOutput` (`64`, `DEC ?2026`), and `focusReporting` (`128`, `DEC ?1004`).
+- **Dirty rows (flat typed buffers).** Only dirty rows follow the header unless the viewport is scrolled back or forced full. Each row uses `5 + cols * 16` bytes for a `U32` `rowIndex`, a `U8` wrap flag, and `cols` 16-byte cell records. `decodeFrame` slices each dirty row directly into an aligned `Uint8Array` backed by `Uint32Array` (with `DataView` fallback on big-endian hosts) and exposes `readCell(row, col)` instead of allocating per-cell JS objects. `CanvasRenderer._paintRow` paints in three batched passes (merged background/selection rects, contiguous same-style narrow ASCII `fillText` runs with a 4-entry CSS font cache and zero per-cell `save`/`restore`, and merged underline/strikethrough spans).
 
 ## Formally verified gateway models
 
@@ -97,10 +99,10 @@ Termigan models every component boundary as a state chart and verifies it in TLA
 | Gateway | TLA+ model | Generated states | Distinct states | Max depth | Checked invariants |
 |---|---|---:|---:|---:|---|
 | Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 14,757 | 2,700 | 25 | `TypeOK`, `Utf8Consistency`, `Utf8EscEmitsReplacement`, `SubparamConsistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
-| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 1,418,505 | 30,240 | 16 | `TypeOK`, `DimensionsPositive`, `DimensionsInBounds`, `GridAreaBounded`, `CursorInBounds`, `ScrollRegionValid`, `ScrollbackBounded`, `AltPreservesNormal`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback` |
+| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 4,232,785 | 87,696 | 20 | 14 invariants incl. `DimensionsInBounds`, `GridAreaBounded`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback`, `RingHeadValid`, `EvictedMonotonic`, `ClearOnAltNeverMutatesScrollback`, `WidePadRequiresMinWidth` |
 | Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 48,241 | 5,616 | 16 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose`, plus 7 segregated free-bin, bitmap, coalescing, and overflow-trap invariants |
-| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 1,060,801 | 32,640 | 15 | `TypeOK`, `DimensionsBounded`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen` |
-| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 533,307 | 19,777 | 11 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode`, `BracketedPasteSanitized`, `RawPastePreservesBytes`, `DuplicateMotionNeverEmits`, `HoverRequiresAnyMotion`, `DragMotionRequiresMotionMode`, `ContextMenuSuppressedOnlyInMouseMode`, `ContextMenuAllowedNeverPrevented` |
+| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 20,269,441 | 705,024 | 19 | 14 invariants incl. `DimensionsBounded`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen`, `FontSizesBounded`, `ThemeColorsSynced`, `FontCacheConsistent`, `NonLayoutSettersNeverResize`, `DisposedNeverMutates` |
+| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 25,877,796 | 720,577 | 16 | 19 invariants incl. `BracketedPasteSanitized`, `RawPastePreservesBytes`, mouse motion/contextmenu invariants, and 6 Kitty keyboard / `modifyOtherKeys` protocol invariants |
 | Gateway 6, PTY socket bridge | [models/PtySocketBridge.tla](../models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
 
 Run all six model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).

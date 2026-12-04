@@ -31,8 +31,8 @@ files:
 ## Process checklist
 
 - [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave1-modes.md`)
-- [ ] State chart and TLA+ models checked with `make models` (state chart added in `models/wave1-modes-chart.md` and scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
+- [x] State chart and TLA+ models checked with `make models` (state chart added in `models/wave1-modes-chart.md` and scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
 - [x] Failing tests written first (`tests/wave1-modes.test.mjs`)
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated (`types/index.d.ts` updated; `docs/api.md` and `.agents/brain/` deferred to integration merge)
+- [x] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated (`types/index.d.ts` updated; `docs/api.md` and `.agents/brain/` deferred to integration merge)

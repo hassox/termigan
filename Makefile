@@ -60,12 +60,18 @@ test-wasm: build
 	@node tests/wave0-allocator.test.mjs
 	@node tests/wave0-paste.test.mjs
 	@node tests/wave0-queries.test.mjs
+	@node tests/wave1-parser.test.mjs
+	@node tests/wave1-scrollback.test.mjs
+	@node tests/wave1-kitty-keys.test.mjs
+	@node tests/fuzz-wasm.test.mjs
 
 test-unit:
 	@node tests/layer3-viewport.test.mjs
 	@node tests/layer4-input.test.mjs
 	@node tests/pty-socket.test.mjs
 	@node tests/wave0-web.test.mjs
+	@node tests/wave1-modes.test.mjs
+	@node tests/wave1-canvas-api.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs

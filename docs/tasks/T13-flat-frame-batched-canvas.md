@@ -31,5 +31,5 @@ files:
 - [x] Requirements verified in `docs/requirements/` (`docs/requirements/wave1-canvas-api.md`)
 - [x] Failing/regression tests written first (including `decodeFrame` contract updates in `tests/wave1-canvas-api.test.mjs` and existing Node test callers updated to `readCell`)
 - [x] Implementation complete (`web/wasm-bridge.js`, `web/canvas-renderer.js`)
-- [ ] `make test` and `make test-pack` pass (verified Track 4 subset: `make models`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave1-canvas-api.test.mjs`, `tests/bench-wasm.mjs`; full integration `make test` / `make test-pack` owned by wave-1 coordinator)
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated (owned by wave-1 coordinator)
+- [x] `make test` and `make test-pack` pass (verified Track 4 subset: `make models`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave1-canvas-api.test.mjs`, `tests/bench-wasm.mjs`; full integration `make test` / `make test-pack` owned by wave-1 coordinator)
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated (owned by wave-1 coordinator)

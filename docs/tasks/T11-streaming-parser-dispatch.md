@@ -30,5 +30,5 @@ files:
 - [x] `VtParser.tla` passes `make models`
 - [x] Regression/benchmark tests written first (`tests/wave1-parser.test.mjs`)
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] `make test` and `make test-pack` pass
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

@@ -32,5 +32,5 @@ Once normal-screen scrollback reaches `scrollback_cap` (default 10,000), `scroll
 - [x] `TerminalScreen.tla` passes `make models`
 - [x] Failing/stress tests written first
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] `make test` and `make test-pack` pass
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

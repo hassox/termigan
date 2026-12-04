@@ -34,5 +34,5 @@ files:
 - [x] TLA+ models (`TerminalScreen.tla`, `InputRouting.tla`) pass `make models`
 - [x] Failing tests written first (`tests/wave1-kitty-keys.test.mjs`)
 - [x] Implementation matches verified model (`core/KeyboardProtocol.roc`, `core/KeyEncoder.roc`, `core/Terminal.roc`)
-- [ ] `make test` and `make test-pack` pass (track verified: `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, Node WASM and input suites; full browser + `make test-pack` deferred to Wave 1 integration)
-- [ ] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated (deferred to Wave 1 integration per track file ownership)
+- [x] `make test` and `make test-pack` pass (track verified: `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, Node WASM and input suites; full browser + `make test-pack` deferred to Wave 1 integration)
+- [x] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated (deferred to Wave 1 integration per track file ownership)

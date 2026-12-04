@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { WasmTerminalEngine, loadTermiganModule } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, loadTermiganModule, readCell } from "../web/wasm-bridge.js";
 
 const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 const encoder = new TextEncoder();
@@ -38,23 +38,30 @@ function snapshotEngine(engine, replies) {
         titleSeq: frame.titleSeq,
         title: engine.getTitle(),
         replies: Array.from(replies),
-        rowsData: frame.dirtyRows.map((row) => ({
-            rowIndex: row.rowIndex,
-            wrapped: row.wrapped,
-            cells: row.cells.map((c) => [
-                c.cp,
-                c.fgKind,
-                c.fgR,
-                c.fgG,
-                c.fgB,
-                c.bgKind,
-                c.bgR,
-                c.bgG,
-                c.bgB,
-                c.attrs,
-                c.width,
-            ]),
-        })),
+        rowsData: frame.dirtyRows.map((row) => {
+            const cells = new Array(row.cols);
+            for (let i = 0; i < row.cols; i++) {
+                const c = readCell(row, i);
+                cells[i] = [
+                    c.cp,
+                    c.fgKind,
+                    c.fgR,
+                    c.fgG,
+                    c.fgB,
+                    c.bgKind,
+                    c.bgR,
+                    c.bgG,
+                    c.bgB,
+                    c.attrs,
+                    c.width,
+                ];
+            }
+            return {
+                rowIndex: row.rowIndex,
+                wrapped: row.wrapped,
+                cells,
+            };
+        }),
     };
 }
 
@@ -85,7 +92,7 @@ function runWithChunks(mod, bytes, chunkSizes, opts = { cols: 40, rows: 12, scro
 function rowCodepoints(row, count) {
     const out = [];
     for (let i = 0; i < count; i++) {
-        out.push(row.cells[i].cp);
+        out.push(readCell(row, i).cp);
     }
     return out;
 }

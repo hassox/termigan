@@ -601,15 +601,15 @@ async function run() {
                     assert.ok(out instanceof Uint8Array);
                 } else if (encKind === 2) {
                     const delta = rng.pick([-0x80000000, -100, -1, 0, 1, 100, 0x7fffffff]);
-                    const col = rng.pick([0, 1, 80, 223, 9999, 65535]);
-                    const row = rng.pick([0, 1, 24, 223, 9999, 65535]);
+                    const col = rng.pick([0, 1, 80, 223, 9999, 65535, 0xffffffdf, 0xffffffff]);
+                    const row = rng.pick([0, 1, 24, 223, 9999, 65535, 0xffffffdf, 0xffffffff]);
                     lastStep = `iter=${iter} slot=${slotIndex} encodeWheel`;
                     const out = engine.encodeWheel(delta, col, row);
                     assert.ok(out instanceof Uint8Array);
                 } else {
                     const button = rng.pick([0, 1, 2, 3, 4, 64, 65, 127, 255]);
-                    const col = rng.pick([0, 1, 223, 500, 9999, 65535]);
-                    const row = rng.pick([0, 1, 223, 500, 9999, 65535]);
+                    const col = rng.pick([0, 1, 223, 500, 9999, 65535, 0xffffffdf, 0xffffffff]);
+                    const row = rng.pick([0, 1, 223, 500, 9999, 65535, 0xffffffdf, 0xffffffff]);
                     const eventKind = rng.pick([0, 1, 2, 3, 4, 255]);
                     const mods = rng.int(0, 255);
                     lastStep = `iter=${iter} slot=${slotIndex} encodeMouse`;

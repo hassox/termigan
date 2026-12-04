@@ -210,6 +210,14 @@ export async function verifyPublicTypes(
         focused: boolean;
     } = state;
 
+    const unsubBell: TermiganUnsubscribe = viewer.onBell(() => {});
+    unsubBell();
+    viewer.setTheme({ background: "#111111", foreground: "#eeeeee" });
+    viewer.setFontSize(14);
+    viewer.setMinFontSize(7);
+    viewer.setFontFamily("monospace");
+    viewer.setBoldIsBright(false);
+
     viewer.dispose();
     return stateCheck;
 }
