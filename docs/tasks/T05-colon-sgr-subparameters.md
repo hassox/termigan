@@ -2,7 +2,7 @@
 id: T05
 title: Parse colon-separated CSI and SGR subparameters
 priority: P0
-status: todo
+status: done
 area: [core]
 gateways: [G1, G2]
 depends_on: []
@@ -26,10 +26,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ model passes `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave0-parser.md`)
+- [x] State chart updated in `models/` (`models/wave0-parser-chart.md`)
+- [x] TLA+ model passes `make models` (`models/VtParser.tla`, `models/VtParser.cfg`)
+- [x] Failing tests written first
+- [x] Implementation matches verified model
+- [ ] `make test` and `make test-pack` pass (Track 1 verified `models`, `fmt-check`, `check`, `test-roc`, `build`, `test-wasm`, `tests/wave0-parser.test.mjs`; browser and pack checks run by coordinator after merge)
+- [ ] `.agents/brain/` notes updated (owned by coordinator after merge)
