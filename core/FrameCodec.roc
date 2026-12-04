@@ -60,7 +60,15 @@ mode_flags = |modes| {
 		Sgr => 32.U8
 		Legacy => 0.U8
 	}
-	f0 + f1 + f2 + f3 + f4 + f5
+	f6 = match modes.sync_output {
+		Synchronized => 64.U8
+		Immediate => 0.U8
+	}
+	f7 = match modes.focus_reporting {
+		Enabled => 128.U8
+		Disabled => 0.U8
+	}
+	f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7
 }
 
 mouse_mode_byte : Modes.MouseMode -> U8
@@ -73,6 +81,9 @@ mouse_mode_byte = |mouse_mode|
 	}
 
 FrameCodec :: [].{
+	header_size : U64
+	header_size = 44
+
 	RenderMode := [
 		DirtyOnly,
 		FullFrame,
@@ -89,9 +100,11 @@ FrameCodec :: [].{
 		scrollback_len : U32,
 		scroll_offset : U32,
 		title_seq : U32,
+		bell_seq : U32,
+		evicted_count : U32,
 		mode : FrameCodec.RenderMode,
 	} -> List(U8)
-	encode_frame = |{ cols, rows, cursor, modes, visible_rows, scrollback_len, scroll_offset, title_seq, mode }| {
+	encode_frame = |{ cols, rows, cursor, modes, visible_rows, scrollback_len, scroll_offset, title_seq, bell_seq, evicted_count, mode }| {
 		force_full = mode == FrameCodec.RenderMode.FullFrame
 		var $dirty_count = 0.U32
 		for row in visible_rows {
@@ -100,7 +113,7 @@ FrameCodec :: [].{
 			}
 		}
 		row_stride = 5 + cols.to_u64() * 16
-		cap = 36 + $dirty_count.to_u64() * row_stride
+		cap = FrameCodec.header_size + $dirty_count.to_u64() * row_stride
 		var $buf = List.with_capacity(cap)
 		$buf = push_u32($buf, cols)
 		$buf = push_u32($buf, rows)
@@ -114,6 +127,8 @@ FrameCodec :: [].{
 		$buf = $buf.append(mouse_mode_byte(modes.mouse_mode))
 		$buf = $buf.append(0)
 		$buf = push_u32($buf, title_seq)
+		$buf = push_u32($buf, bell_seq)
+		$buf = push_u32($buf, evicted_count)
 		var $row_idx = 0.U32
 		for row in visible_rows {
 			if force_full or row.dirty {
@@ -155,14 +170,82 @@ expect [
 			scrollback_len: 0,
 			scroll_offset: 0,
 			title_seq: 0,
+			bell_seq: 0,
+			evicted_count: 0,
 			mode: FrameCodec.RenderMode.DirtyOnly,
 		})
 		flag_byte = bytes.get(28) ?? 255
 		mode_byte = bytes.get(30) ?? 255
 		reserved_byte = bytes.get(31) ?? 255
-		bytes.len() == 36
+		bytes.len() == 44
 			and U8.bitwise_and(flag_byte, 16) == expected_flag
 			and mode_byte == expected_mode
 			and reserved_byte == 0
 	},
 )
+
+expect {
+	all_on = {
+		..Modes.default,
+		cursor_visibility: Modes.CursorVisibility.Visible,
+		screen: Modes.ScreenBuffer.Alternate,
+		cursor_keys: Modes.CursorKeyMode.Application,
+		paste_mode: Modes.PasteMode.Bracketed,
+		mouse_mode: Modes.MouseMode.AnyMotion,
+		mouse_encoding: Modes.MouseEncoding.Sgr,
+		sync_output: Modes.SyncOutput.Synchronized,
+		focus_reporting: Modes.FocusReporting.Enabled,
+	}
+	bytes = FrameCodec.encode_frame({
+		cols: 1,
+		rows: 1,
+		cursor: Cursor.origin,
+		modes: all_on,
+		visible_rows: [],
+		scrollback_len: 0,
+		scroll_offset: 0,
+		title_seq: 0x01020304,
+		bell_seq: 0x11223344,
+		evicted_count: 0x55667788,
+		mode: FrameCodec.RenderMode.DirtyOnly,
+	})
+	only_sync = FrameCodec.encode_frame({
+		cols: 1,
+		rows: 1,
+		cursor: Cursor.origin,
+		modes: { ..Modes.default, cursor_visibility: Modes.CursorVisibility.Hidden, sync_output: Modes.SyncOutput.Synchronized },
+		visible_rows: [],
+		scrollback_len: 0,
+		scroll_offset: 0,
+		title_seq: 0,
+		bell_seq: 0,
+		evicted_count: 0,
+		mode: FrameCodec.RenderMode.DirtyOnly,
+	})
+	only_focus = FrameCodec.encode_frame({
+		cols: 1,
+		rows: 1,
+		cursor: Cursor.origin,
+		modes: { ..Modes.default, cursor_visibility: Modes.CursorVisibility.Hidden, focus_reporting: Modes.FocusReporting.Enabled },
+		visible_rows: [],
+		scrollback_len: 0,
+		scroll_offset: 0,
+		title_seq: 0,
+		bell_seq: 0,
+		evicted_count: 0,
+		mode: FrameCodec.RenderMode.DirtyOnly,
+	})
+	bytes.len() == 44
+		and bytes.get(28) == Ok(255)
+		and bytes.get(31) == Ok(0)
+		and bytes.get(36) == Ok(0x44)
+		and bytes.get(37) == Ok(0x33)
+		and bytes.get(38) == Ok(0x22)
+		and bytes.get(39) == Ok(0x11)
+		and bytes.get(40) == Ok(0x88)
+		and bytes.get(41) == Ok(0x77)
+		and bytes.get(42) == Ok(0x66)
+		and bytes.get(43) == Ok(0x55)
+		and only_sync.get(28) == Ok(64)
+		and only_focus.get(28) == Ok(128)
+}

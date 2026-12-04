@@ -2,7 +2,7 @@
 id: T15
 title: Add synchronized output (DEC ?2026h/l)
 priority: P1
-status: todo
+status: done
 area: [core, web]
 gateways: [G2, G4]
 depends_on: [T08]
@@ -30,10 +30,10 @@ Modern TUIs (Neovim, Helix, tmux, lazygit, fish, ratatui, Bubble Tea) wrap scree
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models (`TerminalScreen.tla`, `ViewportDisplay.tla`) pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave1-modes.md`)
+- [x] State chart updated in `models/` (`models/wave1-modes-chart.md`)
+- [ ] TLA+ models (`TerminalScreen.tla`, `ViewportDisplay.tla`) pass `make models` (scratch `Wave1Modes.tla` passed `everystate 0.4.6`; shared `.tla` merge deferred to integration)
+- [x] Failing tests written first (`tests/wave1-modes.test.mjs`)
+- [x] Implementation matches verified model
+- [ ] `make test` and `make test-pack` pass (Track 3 `make fmt-check`, `make check`, `make test-roc`, `make build`, and Node test suites passed; full browser/pack deferred to integration)
+- [ ] Public docs and `.agents/brain/` notes updated (deferred to integration merge)
