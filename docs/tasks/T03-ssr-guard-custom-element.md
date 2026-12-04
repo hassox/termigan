@@ -2,7 +2,7 @@
 id: T03
 title: Guard TermiganViewerElement for SSR and Node imports
 priority: P0
-status: todo
+status: done
 area: [web]
 gateways: []
 depends_on: []
@@ -26,8 +26,8 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] Failing tests written first
-- [ ] Implementation matches requirements
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] Failing tests written first
+- [x] Implementation matches requirements
+- [x] `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave0-web.test.mjs`, and `make test-pack` pass (`make test-browser` deferred to integration)
+- [ ] Public docs and `.agents/brain/` notes updated (deferred to integration merge)

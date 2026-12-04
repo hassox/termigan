@@ -1,28 +1,63 @@
+import { MAX_COLS, MAX_ROWS, clampDimension } from "./viewport-controller.js";
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 const moduleCache = new Map();
 
-export async function loadTermiganModule(wasmSource) {
+async function fetchAndCompileModule(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch ${url}: ${response.status}`);
+    }
+    if (typeof WebAssembly.compileStreaming === "function") {
+        if (typeof response.clone === "function") {
+            const streamResponse = response.clone();
+            try {
+                const mod = await WebAssembly.compileStreaming(streamResponse);
+                if (streamResponse !== response && response.body && typeof response.body.cancel === "function") {
+                    response.body.cancel().catch(() => {});
+                }
+                return mod;
+            } catch {
+                const bytes = await response.arrayBuffer();
+                return WebAssembly.compile(bytes);
+            }
+        }
+        try {
+            return await WebAssembly.compileStreaming(response);
+        } catch (err) {
+            if (typeof response.arrayBuffer === "function" && !response.bodyUsed) {
+                const bytes = await response.arrayBuffer();
+                return WebAssembly.compile(bytes);
+            }
+            throw err;
+        }
+    }
+    const bytes = await response.arrayBuffer();
+    return WebAssembly.compile(bytes);
+}
+
+export function loadTermiganModule(wasmSource) {
     if (wasmSource instanceof WebAssembly.Module) {
-        return wasmSource;
+        return Promise.resolve(wasmSource);
     }
     if (wasmSource instanceof Uint8Array || wasmSource instanceof ArrayBuffer) {
         return WebAssembly.compile(wasmSource);
     }
     const url = String(wasmSource);
-    if (!moduleCache.has(url)) {
-        const promise = (async () => {
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`Failed to fetch ${url}: ${response.status}`);
-            }
-            const bytes = await response.arrayBuffer();
-            return WebAssembly.compile(bytes);
-        })();
-        moduleCache.set(url, promise);
+    const cached = moduleCache.get(url);
+    if (cached) {
+        return cached;
     }
-    return moduleCache.get(url);
+    const promise = fetchAndCompileModule(url).catch((err) => {
+        if (moduleCache.get(url) === promise) {
+            moduleCache.delete(url);
+        }
+        throw err;
+    });
+    moduleCache.set(url, promise);
+    return promise;
 }
 
 export function decodeFrame(bytes) {
@@ -39,6 +74,7 @@ export function decodeFrame(bytes) {
     const dirtyRowCount = view.getUint32(24, true);
     const flags = view.getUint8(28);
     const cursorStyle = view.getUint8(29);
+    const mouseMode = view.getUint8(30);
     const titleSeq = view.getUint32(32, true);
 
     const dirtyRows = new Array(dirtyRowCount);
@@ -85,6 +121,7 @@ export function decodeFrame(bytes) {
         appCursorKeys: (flags & 4) !== 0,
         bracketedPaste: (flags & 8) !== 0,
         mouseActive: (flags & 16) !== 0,
+        mouseMode,
         sgrMouse: (flags & 32) !== 0,
         cursorStyle,
         titleSeq,
@@ -100,7 +137,9 @@ export class WasmTerminalEngine {
     constructor(instance, cols, rows, scrollbackCap) {
         this._instance = instance;
         this._exports = instance.exports;
-        this._handle = this._exports.term_create(cols, rows, scrollbackCap);
+        const safeCols = clampDimension(cols, 1, MAX_COLS, 80);
+        const safeRows = clampDimension(rows, 2, MAX_ROWS, 24);
+        this._handle = this._exports.term_create(safeCols, safeRows, scrollbackCap);
         this._disposed = false;
     }
 
@@ -159,7 +198,9 @@ export class WasmTerminalEngine {
         if (this._disposed) {
             return;
         }
-        this._exports.term_resize(this._handle, Math.max(1, cols | 0), Math.max(2, rows | 0));
+        const safeCols = clampDimension(cols, 1, MAX_COLS, 1);
+        const safeRows = clampDimension(rows, 2, MAX_ROWS, 2);
+        this._exports.term_resize(this._handle, safeCols, safeRows);
     }
 
     render(scrollOffset = 0, forceFull = false) {
