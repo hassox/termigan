@@ -10,6 +10,7 @@ platform ""
 		render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) },
 		reset : Terminal -> Terminal,
 		resize : Terminal, U32, U32 -> Terminal,
+		set_default_colors : Terminal, U8, U8, U8, U8, U8, U8 -> Terminal,
 		take_replies : Terminal -> { terminal : Terminal, out : List(U8) },
 		write : Terminal, List(U8) -> Terminal
 	}
@@ -31,6 +32,7 @@ platform ""
 		"roc_render": render_host,
 		"roc_reset": reset_host,
 		"roc_resize": resize_host,
+		"roc_set_default_colors": set_default_colors_host,
 		"roc_take_replies": take_replies_host,
 		"roc_write": write_host,
 	}
@@ -38,7 +40,7 @@ platform ""
 		inputs_dir: "targets/",
 		wasm32: {
 			inputs: ["host.o", app],
-			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
+			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_set_default_colors", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
 		},
 	}
 
@@ -64,6 +66,10 @@ write_host = |state, bytes| Box.box(write(state.unbox(), bytes))
 
 resize_host : Box(Terminal), U32, U32 -> Box(Terminal)
 resize_host = |state, cols, rows| Box.box(resize(state.unbox(), cols, rows))
+
+set_default_colors_host : Box(Terminal), U8, U8, U8, U8, U8, U8 -> Box(Terminal)
+set_default_colors_host = |state, fg_r, fg_g, fg_b, bg_r, bg_g, bg_b|
+	Box.box(set_default_colors(state.unbox(), fg_r, fg_g, fg_b, bg_r, bg_g, bg_b))
 
 render_host : Box(Terminal), U32, U8 -> { out : List(U8), state : Box(Terminal) }
 render_host = |state, offset, force_full| {

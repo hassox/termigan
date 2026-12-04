@@ -31,4 +31,4 @@ files:
 - [x] Failing tests written first (`core/KeyEncoder.roc` `expect` tests and `tests/wave0-paste.test.mjs`)
 - [x] Implementation matches verified model (`core/KeyEncoder.roc`)
 - [x] `make test` and `make test-pack` pass (`make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `node tests/wave0-paste.test.mjs`, `make test-pack`; browser suite not run in Track 4)
-- [ ] Public docs and `.agents/brain/` notes updated (deferred to coordinator due to Wave 0 file ownership)
+- [x] Public docs and `.agents/brain/` notes updated (deferred to coordinator due to Wave 0 file ownership)

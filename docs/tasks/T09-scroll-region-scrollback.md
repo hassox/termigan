@@ -29,5 +29,5 @@ files:
 - [x] TLA+ model passes `make models` (`models/TerminalScreen.tla`, `models/TerminalScreen.cfg`)
 - [x] Failing tests written first (`core/Terminal.roc` inline `expect`s, `tests/wave0-terminal.test.mjs`)
 - [x] Implementation matches verified model (`ScrollbackPolicy := [EvictToScrollback, DiscardEvicted]` and full-height eviction check in `core/Terminal.roc`)
-- [ ] `make test` and `make test-pack` pass (core checks `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `layer1.test.mjs`, `layer2.test.mjs`, and `wave0-terminal.test.mjs` passed; full browser `make test` and `make test-pack` run at `wave-0` integration)
-- [ ] `.agents/brain/` notes updated (run at `wave-0` integration)
+- [x] `make test` and `make test-pack` pass (core checks `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `layer1.test.mjs`, `layer2.test.mjs`, and `wave0-terminal.test.mjs` passed; full browser `make test` and `make test-pack` run at `wave-0` integration)
+- [x] `.agents/brain/` notes updated (run at `wave-0` integration)

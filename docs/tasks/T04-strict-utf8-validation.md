@@ -31,5 +31,5 @@ files:
 - [x] TLA+ model passes `make models` (`models/VtParser.tla`, `models/VtParser.cfg`)
 - [x] Failing tests written first
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass (Track 1 verified `models`, `fmt-check`, `check`, `test-roc`, `build`, `test-wasm`, `tests/wave0-parser.test.mjs`; browser and pack checks run by coordinator after merge)
-- [ ] `.agents/brain/` notes updated (owned by coordinator after merge)
+- [x] `make test` and `make test-pack` pass (Track 1 verified `models`, `fmt-check`, `check`, `test-roc`, `build`, `test-wasm`, `tests/wave0-parser.test.mjs`; browser and pack checks run by coordinator after merge)
+- [x] `.agents/brain/` notes updated (owned by coordinator after merge)

@@ -1,4 +1,4 @@
-import { WasmTerminalEngine, encodeModifiers } from "./wasm-bridge.js";
+import { WasmTerminalEngine, encodeModifiers, parseCssColorToRgb } from "./wasm-bridge.js";
 import { CanvasRenderer, DEFAULT_THEME } from "./canvas-renderer.js";
 import { ViewportController, MAX_COLS, MAX_ROWS, clampDimension } from "./viewport-controller.js";
 import { InputController } from "./input-controller.js";
@@ -29,6 +29,12 @@ export async function createTermiganViewer(container, options = {}) {
         rows: initialRows,
         scrollbackCap,
     });
+    const themeFg = (options.theme && options.theme.foreground) || DEFAULT_THEME.foreground;
+    const themeBg = (options.theme && options.theme.background) || DEFAULT_THEME.background;
+    engine.setDefaultColors(
+        parseCssColorToRgb(themeFg, [0xe6, 0xed, 0xf3]),
+        parseCssColorToRgb(themeBg, [0x0f, 0x11, 0x17]),
+    );
 
     const viewport = new ViewportController({
         remoteCols: initialCols,

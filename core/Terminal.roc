@@ -602,16 +602,130 @@ apply_dec_private_mode = |self, { mode, switch }|
 		_ => self
 	}
 
+RgbColor := { r : U8, g : U8, b : U8 }
+
+default_theme_fg : RgbColor
+default_theme_fg = RgbColor.{ r: 0xe6, g: 0xed, b: 0xf3 }
+
+default_theme_bg : RgbColor
+default_theme_bg = RgbColor.{ r: 0x0f, g: 0x11, b: 0x17 }
+
+hex_nibble : U8 -> U8
+hex_nibble = |n|
+	if n < 10 {
+		'0' + n
+	} else {
+		'a' + (n - 10)
+	}
+
+append_hex_u16_channel : List(U8), U8 -> List(U8)
+append_hex_u16_channel = |buf, byte| {
+	hi = hex_nibble(byte // 16)
+	lo = hex_nibble(byte % 16)
+	buf.append(hi).append(lo).append(hi).append(lo)
+}
+
+osc_color_reply : { code : List(U8), color : RgbColor, terminator : Parser.OscTerminator } -> List(U8)
+osc_color_reply = |{ code, color, terminator }| {
+	var $buf = List.with_capacity(28)
+	$buf = $buf.append(0x1b).append(']')
+	for b in code {
+		$buf = $buf.append(b)
+	}
+	for b in ";rgb:".to_utf8() {
+		$buf = $buf.append(b)
+	}
+	$buf = append_hex_u16_channel($buf, color.r).append('/')
+	$buf = append_hex_u16_channel($buf, color.g).append('/')
+	$buf = append_hex_u16_channel($buf, color.b)
+	match terminator {
+		Bel => $buf.append(0x07)
+		St => $buf.append(0x1b).append('\\')
+	}
+}
+
+decrqm_private_status : Modes, U32 -> U8
+decrqm_private_status = |modes, mode|
+	match mode {
+		1 =>
+			match modes.cursor_keys {
+				Application => 1
+				Normal => 2
+			}
+		6 =>
+			match modes.origin_mode {
+				ScrollRegion => 1
+				Absolute => 2
+			}
+		7 =>
+			match modes.wrap_mode {
+				Wrap => 1
+				NoWrap => 2
+			}
+		25 =>
+			match modes.cursor_visibility {
+				Visible => 1
+				Hidden => 2
+			}
+		47 | 1047 | 1049 =>
+			match modes.screen {
+				Alternate => 1
+				Normal => 2
+			}
+		1000 =>
+			match modes.mouse_mode {
+				Click => 1
+				Off | ButtonMotion | AnyMotion => 2
+			}
+		1002 =>
+			match modes.mouse_mode {
+				ButtonMotion => 1
+				Off | Click | AnyMotion => 2
+			}
+		1003 =>
+			match modes.mouse_mode {
+				AnyMotion => 1
+				Off | Click | ButtonMotion => 2
+			}
+		1006 =>
+			match modes.mouse_encoding {
+				Sgr => 1
+				Legacy => 2
+			}
+		1048 => 2
+		2004 =>
+			match modes.paste_mode {
+				Bracketed => 1
+				Raw => 2
+			}
+		_ => 0
+	}
+
+decrqm_ansi_status : Modes, U32 -> U8
+decrqm_ansi_status = |modes, mode|
+	if mode == 4 {
+		match modes.edit_mode {
+			Insert => 1
+			Replace => 2
+		}
+	} else {
+		0
+	}
+
 apply_csi : Terminal, { private_prefix : U8, intermediate : U8, params : List(U32), subparams : List({ param_index : U8, values : List(U32) }), final_byte : U8 } -> Terminal
 apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte }|
 	if private_prefix == '?' {
-		if final_byte == 'h' or final_byte == 'l' {
+		if intermediate == 0 and (final_byte == 'h' or final_byte == 'l') {
 			switch = if (final_byte == 'h') ModeSwitch.Enable else ModeSwitch.Disable
 			var $term = self
 			for mode in params {
 				$term = apply_dec_private_mode($term, { mode, switch })
 			}
 			$term
+		} else if intermediate == '$' and final_byte == 'p' {
+			mode = param_raw(params, { index: 0, default: 0 })
+			status = decrqm_private_status(self.modes, mode)
+			append_reply(self, "\u(001b)[?${mode.to_str()};${status.to_str()}$y".to_utf8())
 		} else {
 			self
 		}
@@ -626,6 +740,10 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 	} else if intermediate == ' ' and final_byte == 'q' {
 		next_style = Modes.CursorStyle.from_param(param_raw(params, { index: 0, default: 2 }))
 		{ ..self, modes: { ..self.modes, cursor_style: next_style } }
+	} else if intermediate == '$' and final_byte == 'p' {
+		mode = param_raw(params, { index: 0, default: 0 })
+		status = decrqm_ansi_status(self.modes, mode)
+		append_reply(self, "\u(001b)[${mode.to_str()};${status.to_str()}$y".to_utf8())
 	} else if intermediate != 0 {
 		self
 	} else {
@@ -821,14 +939,18 @@ apply_esc = |self, { intermediate, final_byte }|
 				'D' => line_feed(self)
 				'E' => line_feed({ ..self, cursor: { ..self.cursor, col: 0, pending_wrap: False } })
 				'M' => reverse_index(self)
-				'c' => Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap })
+				'c' => {
+					..Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap }),
+					default_fg: self.default_fg,
+					default_bg: self.default_bg,
+				}
 				_ => self
 			}
 		_ => self
 	}
 
-apply_osc : Terminal, List(U8) -> Terminal
-apply_osc = |self, payload|
+apply_osc : Terminal, { payload : List(U8), terminator : Parser.OscTerminator } -> Terminal
+apply_osc = |self, { payload, terminator }|
 	match payload.split_first(';') {
 		Err(NotFound) => self
 		Ok({ before, after }) =>
@@ -837,6 +959,10 @@ apply_osc = |self, payload|
 					Ok(next_title) => { ..self, title: next_title, title_seq: self.title_seq + 1 }
 					Err(_) => self
 				}
+			} else if before == ['1', '0'] and after == ['?'] {
+				append_reply(self, osc_color_reply({ code: before, color: self.default_fg, terminator }))
+			} else if before == ['1', '1'] and after == ['?'] {
+				append_reply(self, osc_color_reply({ code: before, color: self.default_bg, terminator }))
 			} else {
 				self
 			}
@@ -868,7 +994,7 @@ apply_action = |self, action|
 		Execute(byte) => execute_c0(self, byte)
 		CsiDispatch(csi) => apply_csi(self, csi)
 		EscDispatch(esc) => apply_esc(self, esc)
-		OscDispatch(payload) => apply_osc(self, payload)
+		OscDispatch(osc) => apply_osc(self, osc)
 	}
 
 visible_rows_for_offset : Terminal, U32 -> { visible_rows : List(Row), effective_offset : U32 }
@@ -933,6 +1059,8 @@ Terminal :: {
 	title : Str,
 	title_seq : U32,
 	pending_replies : List(U8),
+	default_fg : RgbColor,
+	default_bg : RgbColor,
 	last_cp : U32,
 	full_dirty : Bool,
 }.{
@@ -962,6 +1090,8 @@ Terminal :: {
 			title: "",
 			title_seq: 0,
 			pending_replies: [],
+			default_fg: default_theme_fg,
+			default_bg: default_theme_bg,
 			last_cp: ' ',
 			full_dirty: True,
 		}
@@ -992,7 +1122,18 @@ Terminal :: {
 	grid_len = |self| self.grid.len()
 
 	reset : Terminal -> Terminal
-	reset = |self| Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap })
+	reset = |self| {
+		..Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap }),
+		default_fg: self.default_fg,
+		default_bg: self.default_bg,
+	}
+
+	set_default_colors : Terminal, { fg_r : U8, fg_g : U8, fg_b : U8, bg_r : U8, bg_g : U8, bg_b : U8 } -> Terminal
+	set_default_colors = |self, { fg_r, fg_g, fg_b, bg_r, bg_g, bg_b }| {
+		..self,
+		default_fg: RgbColor.{ r: fg_r, g: fg_g, b: fg_b },
+		default_bg: RgbColor.{ r: bg_r, g: bg_g, b: bg_b },
+	}
 
 	write : Terminal, List(U8) -> Terminal
 	write = |self, bytes| {
@@ -1335,4 +1476,22 @@ expect {
 	zero_cap = Terminal.init({ cols: 4, rows: 3, scrollback_cap: 0 })
 		.write("A\r\nB\r\nC\r\nD\u(001b)[2S".to_utf8())
 	alt.scrollback_len() == 0 and zero_cap.scrollback_len() == 0
+}
+
+## OSC 10/11 queries reply with 16-bit rgb hex using the request terminator and survive reset.
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.set_default_colors({ fg_r: 0x12, fg_g: 0xab, fg_b: 0x00, bg_r: 0xff, bg_g: 0x0e, bg_b: 0x55 })
+		.reset()
+		.write("\u(001b)]10;?\u(0007)\u(001b)]11;?\u(001b)\\".to_utf8())
+	taken = t0.take_replies()
+	taken.replies == "\u(001b)]10;rgb:1212/abab/0000\u(0007)\u(001b)]11;rgb:ffff/0e0e/5555\u(001b)\\".to_utf8()
+}
+
+## DECRQM reports set (1), reset (2), and unrecognized (0) for private and ANSI modes.
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
+	taken = t0.take_replies()
+	taken.replies == "\u(001b)[?1;1$y\u(001b)[?2004;2$y\u(001b)[?2026;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
 }

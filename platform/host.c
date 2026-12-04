@@ -427,6 +427,29 @@ void term_resize(uint32_t handle, uint32_t cols, uint32_t rows) {
     handles[handle - 1u] = roc_resize(handles[handle - 1u], cols, rows);
 }
 
+void term_set_default_colors(
+    uint32_t handle,
+    uint32_t fg_r,
+    uint32_t fg_g,
+    uint32_t fg_b,
+    uint32_t bg_r,
+    uint32_t bg_g,
+    uint32_t bg_b
+) {
+    if (!valid_handle(handle)) {
+        return;
+    }
+    handles[handle - 1u] = roc_set_default_colors(
+        handles[handle - 1u],
+        (uint8_t)fg_r,
+        (uint8_t)fg_g,
+        (uint8_t)fg_b,
+        (uint8_t)bg_r,
+        (uint8_t)bg_g,
+        (uint8_t)bg_b
+    );
+}
+
 static uint32_t store_result(uint32_t handle, StateAndBytes *res) {
     handles[handle - 1u] = res->state;
     staged_out = res->out;

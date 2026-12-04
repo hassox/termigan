@@ -39,6 +39,13 @@ Parser :: {
 		is_eq : _
 	}
 
+	OscTerminator := [
+		Bel,
+		St,
+	].{
+		is_eq : _
+	}
+
 	Action := [
 		Print(U32),
 		Execute(U8),
@@ -52,7 +59,7 @@ Parser :: {
 				final_byte : U8,
 			},
 		),
-		OscDispatch(List(U8)),
+		OscDispatch({ payload : List(U8), terminator : Parser.OscTerminator }),
 	].{
 		is_eq : _
 	}
@@ -378,7 +385,10 @@ step_byte = |self, byte|
 				}
 			OscString =>
 				if byte == 0x07 {
-					{ parser: Parser.init, actions: [Parser.Action.OscDispatch(self.osc_buf)] }
+					{
+						parser: Parser.init,
+						actions: [Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.Bel })],
+					}
 				} else if byte >= 0x20 or byte == 0x09 {
 					buf = self.osc_buf
 					# Park osc_buf so self releases its reference and appends mutate in place.
@@ -394,7 +404,10 @@ step_byte = |self, byte|
 				}
 			OscEsc =>
 				if byte == '\\' {
-					{ parser: Parser.init, actions: [Parser.Action.OscDispatch(self.osc_buf)] }
+					{
+						parser: Parser.init,
+						actions: [Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.St })],
+					}
 				} else {
 					step_byte(enter_escape, byte)
 				}
@@ -416,16 +429,18 @@ expect {
 	res.parser.state() == Parser.State.Ground and res.actions == expected
 }
 
-## OSC sequence terminated by BEL dispatches its payload.
+## OSC sequence terminated by BEL dispatches its payload and terminator.
 expect {
 	res = Parser.init.feed("\u(001b)]2;termigan\u(0007)".to_utf8())
-	res.parser.state() == Parser.State.Ground and res.actions == [Parser.Action.OscDispatch("2;termigan".to_utf8())]
+	res.parser.state() == Parser.State.Ground
+		and res.actions == [Parser.Action.OscDispatch({ payload: "2;termigan".to_utf8(), terminator: Parser.OscTerminator.Bel })]
 }
 
-## OSC sequence terminated by ST (ESC \) dispatches its payload.
+## OSC sequence terminated by ST (ESC \) dispatches its payload and terminator.
 expect {
 	res = Parser.init.feed("\u(001b)]0;hi\u(001b)\\".to_utf8())
-	res.parser.state() == Parser.State.Ground and res.actions == [Parser.Action.OscDispatch("0;hi".to_utf8())]
+	res.parser.state() == Parser.State.Ground
+		and res.actions == [Parser.Action.OscDispatch({ payload: "0;hi".to_utf8(), terminator: Parser.OscTerminator.St })]
 }
 
 ## Truncated UTF-8 emits U+FFFD and replays the interrupting ground byte.
@@ -448,7 +463,7 @@ expect {
 	oversized = List.join(["\u(001b)]2;".to_utf8(), List.repeat('a', 5000), [0x07]])
 	res = Parser.init.feed(oversized)
 	match res.actions {
-		[OscDispatch(payload)] => payload.len() == 4096
+		[OscDispatch({ payload, .. })] => payload.len() == 4096
 		_ => False
 	}
 }

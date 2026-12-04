@@ -30,4 +30,4 @@ files:
 - [x] Failing tests written first
 - [x] Implementation matches requirements
 - [x] `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave0-web.test.mjs`, and `make test-pack` pass (`make test-browser` deferred to integration)
-- [ ] Public docs and `.agents/brain/` notes updated (deferred to integration merge)
+- [x] Public docs and `.agents/brain/` notes updated (deferred to integration merge)

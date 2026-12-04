@@ -1,6 +1,6 @@
 # Termigan API reference
 
-The browser API is exported from `"termigan"` ([web/termigan.js](../web/termigan.js)), with TypeScript declarations in [types/index.d.ts](../types/index.d.ts). That module exports `createTermiganViewer`, `attachPtySocket`, and `TermiganViewerElement`, and registers the `<termigan-viewer>` custom element when `customElements` is available. The package also exports `"termigan/wasm"` pointing to `dist/termigan.wasm`.
+The browser API is exported from `"termigan"` ([web/termigan.js](../web/termigan.js)), with TypeScript declarations in [types/index.d.ts](../types/index.d.ts). That module is safe to import in Node and SSR environments with no DOM globals. It exports `createTermiganViewer`, `attachPtySocket`, and `TermiganViewerElement` (extending `HTMLElement` when defined), and registers the `<termigan-viewer>` custom element when `customElements` is available. The package also exports `"termigan/wasm"` pointing to `dist/termigan.wasm`.
 
 ## createTermiganViewer(container, options)
 
@@ -21,9 +21,9 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 
 | Option | Type | Default | Behavior |
 |---|---|---|---|
-| `wasmUrl` | `string`, `URL`, `WebAssembly.Module`, `Uint8Array`, or `ArrayBuffer` | `new URL("../dist/termigan.wasm", import.meta.url)` | WebAssembly binary source passed to `WasmTerminalEngine.create`. Resolves relative to `web/termigan.js` when omitted. URL strings and `URL` objects are fetched, compiled once, and cached in memory. |
-| `cols` | `number` | `80` | Initial remote column count. Falsy values resolve to `80`. Truncated to integer and clamped to at least `1`. |
-| `rows` | `number` | `24` | Initial remote row count. Falsy values resolve to `24`. Truncated to integer and clamped to at least `2`. |
+| `wasmUrl` | `string`, `URL`, `WebAssembly.Module`, `Uint8Array`, or `ArrayBuffer` | `new URL("../dist/termigan.wasm", import.meta.url)` | WebAssembly binary source passed to `WasmTerminalEngine.create`. Resolves relative to `web/termigan.js` when omitted. URL strings and `URL` objects are fetched, compiled once via `WebAssembly.compileStreaming` (falling back to `arrayBuffer()` + `WebAssembly.compile`), and cached in memory. Failed fetches or compiles are evicted from the cache so subsequent calls retry cleanly. |
+| `cols` | `number` | `80` | Initial remote column count. Falsy or non-finite values resolve to `80`. Truncated to integer and clamped to `1..=1024`. |
+| `rows` | `number` | `24` | Initial remote row count. Falsy or non-finite values resolve to `24`. Truncated to integer and clamped to `2..=512`. |
 | `scrollbackCap` | `number` | `10000` | Maximum lines retained in normal-screen scrollback. Uses nullish coalescing so `0` disables scrollback retention. |
 | `fontSize` | `number` | `13` | Base font size in CSS pixels. Falsy values resolve to `13`. |
 | `minFontSize` | `number` | `6` | Minimum font size in CSS pixels when scaled down in `"mirror"` mode. Falsy values resolve to `6`. |
@@ -70,13 +70,13 @@ Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `sc
 
 ### dispose()
 
-Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, disconnects `ResizeObserver`, removes DOM and `window` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
+Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, disconnects `ResizeObserver`, removes DOM, `window`, `document.fonts` (`"loadingdone"`), `matchMedia` DPR, `contextmenu`, and `mouseleave` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
 
 - **Returns.** `undefined`.
 
 ### setRemoteSize(cols, rows)
 
-Updates the remote session size used in `"mirror"` mode. `cols` is truncated to an integer and clamped to at least `1`. `rows` is truncated to an integer and clamped to at least `2`.
+Updates the remote session size used in `"mirror"` mode. `cols` is truncated to an integer and clamped to `1..=1024` (non-finite values fall back to `80`). `rows` is truncated to an integer and clamped to `2..=512` (non-finite values fall back to `24`).
 
 If the remote dimensions changed, Termigan recomputes layout, resizes the engine grid if needed, and schedules a render. `setRemoteSize` never emits `"resize"`.
 
@@ -97,7 +97,7 @@ Throws an `Error` with message `Invalid size mode: <mode>` if `mode` is neither 
 
 Measures the viewer container box. When `expanded` is `true`, it measures `window.innerWidth` and `window.innerHeight` instead. It returns the grid size that fits at `fontSize` without changing viewer state.
 
-- **Returns.** `{ cols: number, rows: number }`. Falls back to `{ cols, rows }` of the current grid if the measured box has zero width or zero height.
+- **Returns.** `{ cols: number, rows: number }` clamped to `1..=1024` and `2..=512`. Falls back to `{ cols, rows }` of the current grid if the measured box has zero width or zero height.
 
 ### setExpanded(expanded)
 
@@ -197,11 +197,11 @@ Registers `fn(bytes)` to receive `Uint8Array` payloads intended for the remote t
 
 - Encoded keys and typed characters from the focused `<textarea>`.
 - Committed IME composition text from `compositionend`.
-- Pasted text normalized to `\r` line endings and wrapped in `\x1b[200~` and `\x1b[201~` when bracketed paste mode is active.
-- Mouse button and motion sequences when DEC mouse mode is active and `Shift` is not held.
-- Wheel scroll sequences when mouse mode or alternate-screen arrow fallback is active.
+- Pasted text normalized to `\r` line endings. When bracketed paste mode is active, raw `0x1b` (`ESC`) and UTF-8 C1 CSI (`[0xc2, 0x9b]`) sequences (including synthesized pairs across stripped `0x1b` bytes) are stripped before wrapping in `\x1b[200~` and `\x1b[201~`, while all valid multibyte UTF-8 characters (including those containing continuation byte `0x9b`) remain intact.
+- Mouse button, drag motion (`?1002h`/`?1003h`), and unpressed hover motion (`?1003h`, `button = 3`, code `35` inside the canvas) sequences when DEC mouse mode is active and `Shift` is not held, deduplicating consecutive identical `(col, row, button, mods)` motion events. The browser `contextmenu` is suppressed while mouse mode is active unless `Shift` is held.
+- Wheel scroll sequences on the alternate screen, or on the normal screen when DEC mouse mode is active and `Shift` is not held (`Shift+wheel` scrolls normal scrollback).
 - Calls to `sendKey(keySpec)`.
-- Device replies drained synchronously when `write(bytes)` runs. Possible sequences are `CSI ? 62 ; 22 c`, `CSI > 0 ; 10 ; 1 c`, `CSI 0 n`, and `CSI row ; col R`.
+- Device replies drained synchronously when `write(bytes)` runs: primary DA (`CSI ? 62 ; 22 c`), secondary DA (`CSI > 0 ; 10 ; 1 c`), DSR (`CSI 0 n`), CPR (`CSI row ; col R`), `OSC 10 ; ?` and `OSC 11 ; ?` theme color replies (`OSC 10/11;rgb:rrrr/gggg/bbbb` preserving the request's `BEL` or `ST` terminator), and `DECRQM` (`CSI ? Ps ; Pm $ y` and `CSI Ps ; Pm $ y`).
 
 - **Returns.** Unsubscribe function.
 

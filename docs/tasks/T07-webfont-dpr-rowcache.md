@@ -34,4 +34,4 @@ files:
 - [x] Failing tests written first
 - [x] Implementation matches verified model
 - [x] `make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `tests/wave0-web.test.mjs`, and `make test-pack` pass (`make test-browser` deferred to integration)
-- [ ] `.agents/brain/` notes updated (deferred to integration merge)
+- [x] `.agents/brain/` notes updated (deferred to integration merge)

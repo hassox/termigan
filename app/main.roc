@@ -9,6 +9,7 @@ app [
 	render,
 	reset,
 	resize,
+	set_default_colors,
 	take_replies,
 	write,
 ] {
@@ -32,6 +33,10 @@ write = |term, bytes| term.write(bytes)
 
 resize : Terminal, U32, U32 -> Terminal
 resize = |term, cols, rows| term.resize({ cols, rows })
+
+set_default_colors : Terminal, U8, U8, U8, U8, U8, U8 -> Terminal
+set_default_colors = |term, fg_r, fg_g, fg_b, bg_r, bg_g, bg_b|
+	term.set_default_colors({ fg_r, fg_g, fg_b, bg_r, bg_g, bg_b })
 
 render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) }
 render = |term, scroll_offset, force_full| {

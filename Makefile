@@ -54,11 +54,18 @@ test-roc:
 test-wasm: build
 	@node tests/layer1.test.mjs
 	@node tests/layer2.test.mjs
+	@node tests/conformance-vt.test.mjs
+	@node tests/wave0-parser.test.mjs
+	@node tests/wave0-terminal.test.mjs
+	@node tests/wave0-allocator.test.mjs
+	@node tests/wave0-paste.test.mjs
+	@node tests/wave0-queries.test.mjs
 
 test-unit:
 	@node tests/layer3-viewport.test.mjs
 	@node tests/layer4-input.test.mjs
 	@node tests/pty-socket.test.mjs
+	@node tests/wave0-web.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs

@@ -211,6 +211,12 @@ Reset ==
     /\ dirtyCount' = rows
     /\ UNCHANGED <<cols, rows, partialRegionGrewScrollback, deleteLineGrewScrollback>>
 
+SetDefaultColors ==
+    /\ UNCHANGED vars
+
+DeviceQuery ==
+    /\ UNCHANGED vars
+
 Next ==
     \/ PrintChar
     \/ LineFeed
@@ -223,6 +229,8 @@ Next ==
     \/ Resize
     \/ RenderFlush
     \/ Reset
+    \/ SetDefaultColors
+    \/ DeviceQuery
 
 Spec == Init /\ [][Next]_vars
 

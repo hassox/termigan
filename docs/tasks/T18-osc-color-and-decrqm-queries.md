@@ -2,7 +2,7 @@
 id: T18
 title: Reply to OSC 10/11 color queries and DECRQM mode queries
 priority: P1
-status: todo
+status: done
 area: [core, platform, web]
 gateways: [G2, G5]
 depends_on: []
@@ -30,10 +30,10 @@ Modern TUIs (Neovim, Helix, delta, lazygit, Bubble Tea) send `OSC 10 ; ?` / `OSC
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave0-queries.md`)
+- [x] State chart updated in `models/` (`models/wave0-queries-chart.md`)
+- [x] TLA+ models pass `make models`
+- [x] Failing tests written first (`tests/wave0-queries.test.mjs`)
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs (`docs/api.md`, `docs/architecture.md`) and `.agents/brain/` notes updated

@@ -129,6 +129,45 @@ export function decodeFrame(bytes) {
     };
 }
 
+function clampByte(value) {
+    if (!Number.isFinite(value)) {
+        return 0;
+    }
+    return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+export function parseCssColorToRgb(color, fallback) {
+    if (typeof color !== "string") {
+        return fallback;
+    }
+    const trimmed = color.trim();
+    const hexMatch = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+    if (hexMatch) {
+        const hex = hexMatch[1];
+        if (hex.length === 3 || hex.length === 4) {
+            return [
+                parseInt(hex[0] + hex[0], 16),
+                parseInt(hex[1] + hex[1], 16),
+                parseInt(hex[2] + hex[2], 16),
+            ];
+        }
+        return [
+            parseInt(hex.slice(0, 2), 16),
+            parseInt(hex.slice(2, 4), 16),
+            parseInt(hex.slice(4, 6), 16),
+        ];
+    }
+    const rgbMatch = /^rgba?\(\s*([0-9.]+)\s*(?:,\s*|\s+)([0-9.]+)\s*(?:,\s*|\s+)([0-9.]+)(?:\s*(?:,|\/)\s*[0-9.%]+)?\s*\)$/i.exec(trimmed);
+    if (rgbMatch) {
+        return [
+            clampByte(Number(rgbMatch[1])),
+            clampByte(Number(rgbMatch[2])),
+            clampByte(Number(rgbMatch[3])),
+        ];
+    }
+    return fallback;
+}
+
 export function encodeModifiers({ shift = false, alt = false, ctrl = false, meta = false } = {}) {
     return (shift ? 1 : 0) | (alt ? 2 : 0) | (ctrl ? 4 : 0) | (meta ? 8 : 0);
 }
@@ -201,6 +240,21 @@ export class WasmTerminalEngine {
         const safeCols = clampDimension(cols, 1, MAX_COLS, 1);
         const safeRows = clampDimension(rows, 2, MAX_ROWS, 2);
         this._exports.term_resize(this._handle, safeCols, safeRows);
+    }
+
+    setDefaultColors(fg, bg) {
+        if (this._disposed) {
+            return;
+        }
+        this._exports.term_set_default_colors(
+            this._handle,
+            clampByte(fg[0]),
+            clampByte(fg[1]),
+            clampByte(fg[2]),
+            clampByte(bg[0]),
+            clampByte(bg[1]),
+            clampByte(bg[2]),
+        );
     }
 
     render(scrollOffset = 0, forceFull = false) {

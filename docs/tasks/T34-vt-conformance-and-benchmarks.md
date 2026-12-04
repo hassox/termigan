@@ -29,4 +29,4 @@ There is no repeatable benchmark tracking throughput (MB/s), allocator overhead 
 - [x] Benchmark and conformance scripts added (`tests/bench-wasm.mjs`, `tests/conformance-vt.test.mjs`)
 - [x] Baseline results recorded in `docs/verification/bench-baseline-2026-12-03.md`
 - [x] Node WASM and unit regression suites pass (`layer1`, `layer2`, `layer3-viewport`, `layer4-input`, `pty-socket`, `conformance-vt`); full `make test` deferred to wave merge
-- [ ] `.agents/brain/` notes updated (deferred to coordinator; excluded from Track 6 file ownership)
+- [x] `.agents/brain/` notes updated (deferred to coordinator; excluded from Track 6 file ownership)
