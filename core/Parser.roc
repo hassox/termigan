@@ -64,6 +64,14 @@ Parser :: {
 		is_eq : _
 	}
 
+	StepActions := [
+		None,
+		One(Parser.Action),
+		Two(Parser.Action, Parser.Action),
+	].{
+		is_eq : _
+	}
+
 	init : Parser
 	init = Parser.{
 		state: Parser.State.Ground,
@@ -82,15 +90,20 @@ Parser :: {
 	state : Parser -> Parser.State
 	state = |self| self.state
 
+	step : Parser, U8 -> { parser : Parser, actions : Parser.StepActions }
+	step = |self, byte| step_byte(self, byte)
+
 	feed : Parser, List(U8) -> { parser : Parser, actions : List(Parser.Action) }
 	feed = |self, bytes| {
 		var $parser = self
 		var $actions = List.with_capacity(bytes.len())
 		for byte in bytes {
-			stepped = step_byte($parser, byte)
-			$parser = stepped.parser
-			for action in stepped.actions {
-				$actions = $actions.append(action)
+			{ parser: next_parser, actions: step_actions } = Parser.step($parser, byte)
+			$parser = next_parser
+			$actions = match step_actions {
+				None => $actions
+				One(action) => $actions.append(action)
+				Two(first, second) => $actions.append(first).append(second)
 			}
 		}
 		{ parser: $parser, actions: $actions }
@@ -177,42 +190,42 @@ finalize_csi = |parser|
 		{ params: [], subparams: [] }
 	}
 
-step_ground : U8 -> { parser : Parser, actions : List(Parser.Action) }
+step_ground : U8 -> { parser : Parser, action : [NoAction, Emit(Parser.Action)] }
 step_ground = |byte|
 	if byte == 0x1b {
-		{ parser: enter_escape, actions: [] }
+		{ parser: enter_escape, action: NoAction }
 	} else if byte < 0x20 or byte == 0x7f {
-		{ parser: Parser.init, actions: [Parser.Action.Execute(byte)] }
+		{ parser: Parser.init, action: Emit(Parser.Action.Execute(byte)) }
 	} else if byte < 0x80 {
-		{ parser: Parser.init, actions: [Parser.Action.Print(byte.to_u32())] }
+		{ parser: Parser.init, action: Emit(Parser.Action.Print(byte.to_u32())) }
 	} else if byte >= 0xc2 and byte <= 0xdf {
 		codepoint = (byte - 0xc0).to_u32()
 		state = Parser.State.Utf8Seq({ codepoint, remaining: 1, lower: 0x80, upper: 0xbf })
-		{ parser: { ..Parser.init, state }, actions: [] }
+		{ parser: { ..Parser.init, state }, action: NoAction }
 	} else if byte >= 0xe0 and byte <= 0xef {
 		codepoint = (byte - 0xe0).to_u32()
 		lower = if (byte == 0xe0) 0xa0.U8 else 0x80.U8
 		upper = if (byte == 0xed) 0x9f.U8 else 0xbf.U8
 		state = Parser.State.Utf8Seq({ codepoint, remaining: 2, lower, upper })
-		{ parser: { ..Parser.init, state }, actions: [] }
+		{ parser: { ..Parser.init, state }, action: NoAction }
 	} else if byte >= 0xf0 and byte <= 0xf4 {
 		codepoint = (byte - 0xf0).to_u32()
 		lower = if (byte == 0xf0) 0x90.U8 else 0x80.U8
 		upper = if (byte == 0xf4) 0x8f.U8 else 0xbf.U8
 		state = Parser.State.Utf8Seq({ codepoint, remaining: 3, lower, upper })
-		{ parser: { ..Parser.init, state }, actions: [] }
+		{ parser: { ..Parser.init, state }, action: NoAction }
 	} else {
-		{ parser: Parser.init, actions: [Parser.Action.Print(replacement_codepoint)] }
+		{ parser: Parser.init, action: Emit(Parser.Action.Print(replacement_codepoint)) }
 	}
 
-step_byte : Parser, U8 -> { parser : Parser, actions : List(Parser.Action) }
+step_byte : Parser, U8 -> { parser : Parser, actions : Parser.StepActions }
 step_byte = |self, byte|
 	if byte == 0x18 or byte == 0x1a {
-		{ parser: Parser.init, actions: [] }
+		{ parser: Parser.init, actions: Parser.StepActions.None }
 	} else if byte == 0x1b {
 		match self.state {
-			OscString => { parser: { ..self, state: Parser.State.OscEsc }, actions: [] }
-			Utf8Seq(_) => { parser: enter_escape, actions: [Parser.Action.Print(replacement_codepoint)] }
+			OscString => { parser: { ..self, state: Parser.State.OscEsc }, actions: Parser.StepActions.None }
+			Utf8Seq(_) => { parser: enter_escape, actions: Parser.StepActions.One(Parser.Action.Print(replacement_codepoint)) }
 			Ground
 			| Escape
 			| EscapeIntermediate(_)
@@ -221,16 +234,28 @@ step_byte = |self, byte|
 			| CsiIntermediate
 			| CsiIgnore
 			| OscEsc
-			| DcsIgnore => { parser: enter_escape, actions: [] }
+			| DcsIgnore => { parser: enter_escape, actions: Parser.StepActions.None }
 		}
 	} else {
 		match self.state {
-			Ground => step_ground(byte)
+			Ground =>
+				if byte >= 0x20 and byte < 0x7f {
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Print(byte.to_u32())) }
+				} else if byte < 0x20 or byte == 0x7f {
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
+				} else {
+					stepped = step_ground(byte)
+					actions = match stepped.action {
+						NoAction => Parser.StepActions.None
+						Emit(action) => Parser.StepActions.One(action)
+					}
+					{ parser: stepped.parser, actions }
+				}
 			Utf8Seq({ codepoint, remaining, lower, upper }) =>
 				if byte >= lower and byte <= upper {
 					next_cp = codepoint * 64 + (byte - 0x80).to_u32()
 					if remaining <= 1 {
-						{ parser: Parser.init, actions: [Parser.Action.Print(next_cp)] }
+						{ parser: Parser.init, actions: Parser.StepActions.One(Parser.Action.Print(next_cp)) }
 					} else {
 						next_state = Parser.State.Utf8Seq({
 							codepoint: next_cp,
@@ -238,52 +263,61 @@ step_byte = |self, byte|
 							lower: 0x80,
 							upper: 0xbf,
 						})
-						{ parser: { ..self, state: next_state }, actions: [] }
+						{ parser: { ..self, state: next_state }, actions: Parser.StepActions.None }
 					}
 				} else {
 					replayed = step_ground(byte)
-					{
-						parser: replayed.parser,
-						actions: List.join([[Parser.Action.Print(replacement_codepoint)], replayed.actions]),
+					actions = match replayed.action {
+						NoAction => Parser.StepActions.One(Parser.Action.Print(replacement_codepoint))
+						Emit(action) => Parser.StepActions.Two(Parser.Action.Print(replacement_codepoint), action)
 					}
+					{ parser: replayed.parser, actions }
 				}
 			Escape =>
 				match byte {
-					'[' => { parser: { ..Parser.init, state: Parser.State.CsiEntry }, actions: [] }
-					']' => { parser: { ..Parser.init, state: Parser.State.OscString }, actions: [] }
-					'P' | 'X' | '^' | '_' => { parser: { ..Parser.init, state: Parser.State.DcsIgnore }, actions: [] }
+					'[' => { parser: { ..Parser.init, state: Parser.State.CsiEntry }, actions: Parser.StepActions.None }
+					']' => { parser: { ..Parser.init, state: Parser.State.OscString }, actions: Parser.StepActions.None }
+					'P' | 'X' | '^' | '_' => { parser: { ..Parser.init, state: Parser.State.DcsIgnore }, actions: Parser.StepActions.None }
 					_ =>
 						if byte >= 0x20 and byte <= 0x2f {
-							{ parser: { ..Parser.init, state: Parser.State.EscapeIntermediate(byte) }, actions: [] }
+							{ parser: { ..Parser.init, state: Parser.State.EscapeIntermediate(byte) }, actions: Parser.StepActions.None }
 						} else if byte < 0x20 {
-							{ parser: self, actions: [Parser.Action.Execute(byte)] }
+							{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 						} else if byte >= 0x30 and byte <= 0x7e {
-							{ parser: Parser.init, actions: [Parser.Action.EscDispatch({ intermediate: 0, final_byte: byte })] }
+							{
+								parser: Parser.init,
+								actions: Parser.StepActions.One(Parser.Action.EscDispatch({ intermediate: 0, final_byte: byte })),
+							}
 						} else {
-							{ parser: Parser.init, actions: [] }
+							{ parser: Parser.init, actions: Parser.StepActions.None }
 						}
 				}
 			EscapeIntermediate(intermediate) =>
 				if byte >= 0x20 and byte <= 0x2f {
-					{ parser: { ..self, state: Parser.State.EscapeIntermediate(byte) }, actions: [] }
+					{ parser: { ..self, state: Parser.State.EscapeIntermediate(byte) }, actions: Parser.StepActions.None }
 				} else if byte < 0x20 {
-					{ parser: self, actions: [Parser.Action.Execute(byte)] }
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 				} else if byte >= 0x30 and byte <= 0x7e {
-					{ parser: Parser.init, actions: [Parser.Action.EscDispatch({ intermediate, final_byte: byte })] }
+					{
+						parser: Parser.init,
+						actions: Parser.StepActions.One(Parser.Action.EscDispatch({ intermediate, final_byte: byte })),
+					}
 				} else {
-					{ parser: Parser.init, actions: [] }
+					{ parser: Parser.init, actions: Parser.StepActions.None }
 				}
 			CsiEntry =>
 				if byte < 0x20 {
-					{ parser: self, actions: [Parser.Action.Execute(byte)] }
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 				} else if byte >= '0' and byte <= '9' {
 					digit = (byte - '0').to_u32()
-					{ parser: { ..self, state: Parser.State.CsiParam, cur_param: digit, has_param: True }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiParam, cur_param: digit, has_param: True }, actions: Parser.StepActions.None }
 				} else if byte == ';' {
-					next_params = push_param(self.params, 0)
+					params = self.params
+					parked = { ..self, params: [] }
+					next_params = push_param(params, 0)
 					{
-						parser: { ..self, state: Parser.State.CsiParam, params: next_params, cur_param: 0, has_param: False },
-						actions: [],
+						parser: { ..parked, state: Parser.State.CsiParam, params: next_params, cur_param: 0, has_param: False },
+						actions: Parser.StepActions.None,
 					}
 				} else if byte == ':' {
 					{
@@ -296,12 +330,12 @@ step_byte = |self, byte|
 							cur_subparam: 0,
 							cur_subparams: [],
 						},
-						actions: [],
+						actions: Parser.StepActions.None,
 					}
 				} else if byte >= '<' and byte <= '?' {
-					{ parser: { ..self, state: Parser.State.CsiParam, csi_private: byte }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiParam, csi_private: byte }, actions: Parser.StepActions.None }
 				} else if byte >= 0x20 and byte <= 0x2f {
-					{ parser: { ..self, state: Parser.State.CsiIntermediate, csi_inter: byte }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiIntermediate, csi_inter: byte }, actions: Parser.StepActions.None }
 				} else if byte >= 0x40 and byte <= 0x7e {
 					action = Parser.Action.CsiDispatch({
 						private_prefix: self.csi_private,
@@ -310,21 +344,21 @@ step_byte = |self, byte|
 						subparams: [],
 						final_byte: byte,
 					})
-					{ parser: Parser.init, actions: [action] }
+					{ parser: Parser.init, actions: Parser.StepActions.One(action) }
 				} else {
-					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: Parser.StepActions.None }
 				}
 			CsiParam =>
 				if byte < 0x20 {
-					{ parser: self, actions: [Parser.Action.Execute(byte)] }
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 				} else if byte >= '0' and byte <= '9' {
 					digit = (byte - '0').to_u32()
 					if self.in_subparam {
 						next_sub = if (self.cur_subparam < 100000) self.cur_subparam * 10 + digit else 999999
-						{ parser: { ..self, cur_subparam: next_sub }, actions: [] }
+						{ parser: { ..self, cur_subparam: next_sub }, actions: Parser.StepActions.None }
 					} else {
 						next_val = if (self.cur_param < 100000) self.cur_param * 10 + digit else 999999
-						{ parser: { ..self, cur_param: next_val, has_param: True }, actions: [] }
+						{ parser: { ..self, cur_param: next_val, has_param: True }, actions: Parser.StepActions.None }
 					}
 				} else if byte == ':' {
 					if self.in_subparam {
@@ -333,85 +367,95 @@ step_byte = |self, byte|
 							cur_sub = self.cur_subparam
 							parked = { ..self, cur_subparams: [] }
 							next_subs = push_subparam(subs, cur_sub)
-							{ parser: { ..parked, cur_subparams: next_subs, cur_subparam: 0 }, actions: [] }
+							{ parser: { ..parked, cur_subparams: next_subs, cur_subparam: 0 }, actions: Parser.StepActions.None }
 						} else {
-							{ parser: { ..self, cur_subparam: 0 }, actions: [] }
+							{ parser: { ..self, cur_subparam: 0 }, actions: Parser.StepActions.None }
 						}
 					} else {
-						{ parser: { ..self, has_param: True, in_subparam: True, cur_subparam: 0, cur_subparams: [] }, actions: [] }
+						{
+							parser: { ..self, has_param: True, in_subparam: True, cur_subparam: 0, cur_subparams: [] },
+							actions: Parser.StepActions.None,
+						}
 					}
 				} else if byte == ';' {
-					{ parser: commit_current_param(self), actions: [] }
+					{ parser: commit_current_param(self), actions: Parser.StepActions.None }
 				} else if byte >= 0x20 and byte <= 0x2f {
-					{ parser: { ..self, state: Parser.State.CsiIntermediate, csi_inter: byte }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiIntermediate, csi_inter: byte }, actions: Parser.StepActions.None }
 				} else if byte >= 0x40 and byte <= 0x7e {
+					private_prefix = self.csi_private
+					intermediate = self.csi_inter
 					finalized = finalize_csi(self)
 					action = Parser.Action.CsiDispatch({
-						private_prefix: self.csi_private,
-						intermediate: self.csi_inter,
+						private_prefix,
+						intermediate,
 						params: finalized.params,
 						subparams: finalized.subparams,
 						final_byte: byte,
 					})
-					{ parser: Parser.init, actions: [action] }
+					{ parser: Parser.init, actions: Parser.StepActions.One(action) }
 				} else {
-					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: Parser.StepActions.None }
 				}
 			CsiIntermediate =>
 				if byte < 0x20 {
-					{ parser: self, actions: [Parser.Action.Execute(byte)] }
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 				} else if byte >= 0x20 and byte <= 0x2f {
-					{ parser: { ..self, csi_inter: byte }, actions: [] }
+					{ parser: { ..self, csi_inter: byte }, actions: Parser.StepActions.None }
 				} else if byte >= 0x40 and byte <= 0x7e {
+					private_prefix = self.csi_private
+					intermediate = self.csi_inter
 					finalized = finalize_csi(self)
 					action = Parser.Action.CsiDispatch({
-						private_prefix: self.csi_private,
-						intermediate: self.csi_inter,
+						private_prefix,
+						intermediate,
 						params: finalized.params,
 						subparams: finalized.subparams,
 						final_byte: byte,
 					})
-					{ parser: Parser.init, actions: [action] }
+					{ parser: Parser.init, actions: Parser.StepActions.One(action) }
 				} else {
-					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: [] }
+					{ parser: { ..self, state: Parser.State.CsiIgnore }, actions: Parser.StepActions.None }
 				}
 			CsiIgnore =>
 				if byte < 0x20 {
-					{ parser: self, actions: [Parser.Action.Execute(byte)] }
+					{ parser: self, actions: Parser.StepActions.One(Parser.Action.Execute(byte)) }
 				} else if byte >= 0x40 and byte <= 0x7e {
-					{ parser: Parser.init, actions: [] }
+					{ parser: Parser.init, actions: Parser.StepActions.None }
 				} else {
-					{ parser: self, actions: [] }
+					{ parser: self, actions: Parser.StepActions.None }
 				}
 			OscString =>
 				if byte == 0x07 {
 					{
 						parser: Parser.init,
-						actions: [Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.Bel })],
+						actions: Parser.StepActions.One(
+							Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.Bel }),
+						),
 					}
 				} else if byte >= 0x20 or byte == 0x09 {
 					buf = self.osc_buf
-					# Park osc_buf so self releases its reference and appends mutate in place.
 					parked = { ..self, osc_buf: [] }
 					next_buf = if buf.len() < max_osc_len {
 						buf.append(byte)
 					} else {
 						buf
 					}
-					{ parser: { ..parked, osc_buf: next_buf }, actions: [] }
+					{ parser: { ..parked, osc_buf: next_buf }, actions: Parser.StepActions.None }
 				} else {
-					{ parser: self, actions: [] }
+					{ parser: self, actions: Parser.StepActions.None }
 				}
 			OscEsc =>
 				if byte == '\\' {
 					{
 						parser: Parser.init,
-						actions: [Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.St })],
+						actions: Parser.StepActions.One(
+							Parser.Action.OscDispatch({ payload: self.osc_buf, terminator: Parser.OscTerminator.St }),
+						),
 					}
 				} else {
 					step_byte(enter_escape, byte)
 				}
-			DcsIgnore => { parser: self, actions: [] }
+			DcsIgnore => { parser: self, actions: Parser.StepActions.None }
 		}
 	}
 
@@ -661,4 +705,50 @@ expect {
 		}),
 	]
 	inter_ok and chunk_ok and abort_ok
+}
+
+## Parser.step returns scalar None, One, and Two variants without list allocation.
+expect {
+	lead = Parser.step(Parser.init, 0xc3)
+	ascii = Parser.step(Parser.init, 'A')
+	replay_ascii = Parser.step(lead.parser, 'B')
+	replay_lead = Parser.step(lead.parser, 0xc3)
+	replay_ctrl = Parser.step(lead.parser, 0x0d)
+	replay_esc = Parser.step(lead.parser, 0x1b)
+	replay_bad = Parser.step(lead.parser, 0xff)
+	e0_lead = Parser.step(Parser.init, 0xe0)
+	replay_overlong = Parser.step(e0_lead.parser, 0x80)
+	f = Parser.Action.Print(0xfffd)
+	lead.actions == Parser.StepActions.None
+		and ascii.actions == Parser.StepActions.One(Parser.Action.Print('A'))
+		and replay_ascii.actions == Parser.StepActions.Two(f, Parser.Action.Print('B'))
+		and replay_lead.actions == Parser.StepActions.One(f)
+		and replay_ctrl.actions == Parser.StepActions.Two(f, Parser.Action.Execute(0x0d))
+		and replay_esc.actions == Parser.StepActions.One(f)
+		and replay_esc.parser.state() == Parser.State.Escape
+		and replay_bad.actions == Parser.StepActions.Two(f, f)
+		and replay_overlong.actions == Parser.StepActions.Two(f, f)
+}
+
+## Folding Parser.step matches Parser.feed across mixed VT and UTF-8 sequences.
+expect {
+	input = List.join([
+		"hi".to_utf8(),
+		[0xc3, 0xa9, 0xc3, 'X', 0xe0, 0xc3, 0xa9],
+		"\u(001b)[1;38:2::10:20:30m\u(001b)]2;ok\u(001b)\\".to_utf8(),
+		"\u(001b)]2;drop\u(001b)M".to_utf8(),
+	])
+	fed = Parser.init.feed(input)
+	var $p = Parser.init
+	var $out = []
+	for byte in input {
+		{ parser: next_p, actions } = Parser.step($p, byte)
+		$p = next_p
+		$out = match actions {
+			None => $out
+			One(a) => $out.append(a)
+			Two(a, b) => $out.append(a).append(b)
+		}
+	}
+	$p.state() == fed.parser.state() and $out == fed.actions
 }
