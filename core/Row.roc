@@ -138,4 +138,39 @@ Row := {
 		} else {
 			entries.keep_if(|e| e.col < cols)
 		}
+
+	trimmed_len : Row -> U64
+	trimmed_len = |row| {
+		n = row.cells.len()
+		var $last = n
+		while $last > 0 {
+			cell = row.cells.get($last - 1) ?? crash "Row.trimmed_len: cell index out of bounds"
+			if cell.is_default_blank() {
+				$last = $last - 1
+			} else {
+				break
+			}
+		}
+		if !row.ul_colors.is_empty() {
+			for e in row.ul_colors {
+				end = e.col.to_u64() + 1
+				if end > $last and end <= n {
+					$last = end
+				}
+			}
+		}
+		$last
+	}
+
+	slice_prefix : List(Cell), U64 -> List(Cell)
+	slice_prefix = |cells, count| {
+		var $out = List.with_capacity(count)
+		var $i = 0.U64
+		while $i < count {
+			cell = cells.get($i) ?? crash "Row.slice_prefix: index out of bounds"
+			$out = $out.append(cell)
+			$i = $i + 1
+		}
+		$out
+	}
 }
