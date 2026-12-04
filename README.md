@@ -17,7 +17,6 @@
 </p>
 
 <p align="center">
-  <a href="https://hassox.github.io/termigan/">Live Playground</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#why-termigan">Why Termigan</a> ·
   <a href="#step-by-step-guide">Step-by-Step Guide</a> ·
@@ -277,9 +276,7 @@ Because Rex listens on a local Unix socket (or authenticated remote endpoint), y
 
 ## Try the Live Demo
 
-Try Termigan in your browser with no backend in the [Live Playground](https://hassox.github.io/termigan/). It replays recorded VT sessions directly against `dist/termigan.wasm` and demonstrates `"mirror"` tile scaling, `"fit"` drag-resize reflow, HTML Popover zoom, themes, font sizing, `Ctrl+W` key injection, and local echo typing.
-
-For a real local shell, this repository also includes a full multi-tab, draggable split-pane reference host in [host/index.html](host/index.html) and [host/pty-server.py](host/pty-server.py) that combines all six steps above with a floating top-layer hover bar and tmux-style `Ctrl+\`` leader chords (`h`/`j`/`k`/`l`, `o`, `;`, `%`, `"`, `z`, `x`, `c`, `n`, `p`, `1`..`9`).
+This repository includes a full multi-tab, draggable split-pane reference host in [host/index.html](host/index.html) and [host/pty-server.py](host/pty-server.py) that combines all six steps above with a floating top-layer hover bar and tmux-style `Ctrl+\`` leader chords (`h`/`j`/`k`/`l`, `o`, `;`, `%`, `"`, `z`, `x`, `c`, `n`, `p`, `1`..`9`).
 
 ```sh
 make install
