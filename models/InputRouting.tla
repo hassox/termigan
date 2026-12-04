@@ -161,6 +161,37 @@ Paste ==
         /\ lastQueryReply' = 0
         /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastAppCursorEncoded>>
 
+ProgrammaticPaste ==
+    \E rawHasEscape \in BOOLEAN :
+        /\ hasSelection' = FALSE
+        /\ lastEvent' = "paste"
+        /\ lastPrevented' = FALSE
+        /\ lastEmitted' = TRUE
+        /\ lastPasteBracketed' = bracketedPaste
+        /\ lastPasteSanitized' = bracketedPaste
+        /\ lastPastePayloadUnsafe' = (~bracketedPaste /\ rawHasEscape)
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastAppCursorEncoded>>
+
+SelectAll ==
+    /\ hasSelection' = TRUE
+    /\ lastEvent' = "selection_change"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = FALSE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+ClearSelection ==
+    /\ hasSelection' = FALSE
+    /\ lastEvent' = "selection_change"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = FALSE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
 ToggleModes ==
     \E bp \in BOOLEAN, ack \in BOOLEAN, sel \in BOOLEAN :
         /\ bracketedPaste' = bp
@@ -332,6 +363,9 @@ Next ==
     \/ KeydownTerminal
     \/ SendKey
     \/ Paste
+    \/ ProgrammaticPaste
+    \/ SelectAll
+    \/ ClearSelection
     \/ ToggleModes
     \/ SetMouseMode
     \/ MouseDown

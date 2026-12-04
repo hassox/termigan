@@ -189,7 +189,7 @@ export class ViewportController {
     }
 
     onScrollbackUpdated(nextLen, altScreen) {
-        const clampedLen = Math.max(0, nextLen | 0);
+        const clampedLen = Number.isFinite(nextLen) ? Math.max(0, Math.trunc(nextLen)) : 0;
         if (altScreen) {
             this._scrollbackLen = clampedLen;
             if (this._scrollOffset > clampedLen) {
@@ -224,10 +224,49 @@ export class ViewportController {
     }
 
     setScrollOffset(offset) {
-        const next = Math.max(0, Math.min(this._scrollbackLen, offset | 0));
+        const next = clampDimension(offset, 0, this._scrollbackLen, this._scrollOffset);
         const changed = next !== this._scrollOffset;
         this._scrollOffset = next;
         return changed;
+    }
+
+    scrollLines(delta) {
+        if (delta === null || delta === "" || typeof delta === "boolean") {
+            return false;
+        }
+        const num = Number(delta);
+        if (!Number.isFinite(num)) {
+            return false;
+        }
+        const lines = Math.trunc(num);
+        if (lines === 0) {
+            return false;
+        }
+        return this.setScrollOffset(this._scrollOffset - lines);
+    }
+
+    scrollPages(delta, pageRows) {
+        if (delta === null || delta === "" || typeof delta === "boolean") {
+            return false;
+        }
+        const num = Number(delta);
+        if (!Number.isFinite(num)) {
+            return false;
+        }
+        const pages = Math.trunc(num);
+        if (pages === 0) {
+            return false;
+        }
+        const rows = Number.isFinite(pageRows) ? Math.max(1, Math.trunc(pageRows)) : 1;
+        return this.scrollLines(pages * rows);
+    }
+
+    scrollToTop() {
+        return this.setScrollOffset(this._scrollbackLen);
+    }
+
+    scrollToOffset(offset) {
+        return this.setScrollOffset(offset);
     }
 
     scrollToBottom() {

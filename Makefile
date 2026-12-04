@@ -77,6 +77,7 @@ test-unit:
 	@node tests/wave2-selection-element.test.mjs
 	@node tests/wave2-box-cursor.test.mjs
 	@node tests/wave2-web-integration.test.mjs
+	@node tests/wave3-host-apis.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs
