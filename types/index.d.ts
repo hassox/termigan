@@ -120,6 +120,18 @@ export function createTermiganViewer(
 ): Promise<TermiganViewer>;
 
 export class TermiganViewerElement extends HTMLElement {
+	static readonly observedAttributes: readonly [
+		"cols",
+		"rows",
+		"size-mode",
+		"font-size",
+		"min-font-size",
+		"font-family",
+		"expanded",
+	];
+	connectedCallback(): void;
+	disconnectedCallback(): void;
+	attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
 	ready(): Promise<TermiganViewer | null> | null;
 }
 
