@@ -95,6 +95,7 @@ export async function createTermiganViewer(container, options = {}) {
         fontFamily: options.fontFamily,
         fontSize: baseFontSize,
         theme: options.theme,
+        boldIsBright: options.boldIsBright,
     });
 
     const listeners = {
@@ -940,6 +941,56 @@ export async function createTermiganViewer(container, options = {}) {
             syncLayout();
             flushRender();
             emit("expanded", next);
+        },
+        setTheme(theme) {
+            if (disposed) {
+                return;
+            }
+            renderer.setTheme(theme);
+            const activeTheme = renderer.theme;
+            root.style.background = activeTheme.background;
+            engine.setDefaultColors(
+                parseCssColorToRgb(activeTheme.foreground, [0xe6, 0xed, 0xf3]),
+                parseCssColorToRgb(activeTheme.background, [0x0f, 0x11, 0x17]),
+            );
+            scheduleRender(true);
+        },
+        setFontSize(px) {
+            if (disposed) {
+                return;
+            }
+            const vpChanged = viewport.setBaseFontSize(px);
+            const rChanged = renderer.setBaseFontSize(px);
+            if (vpChanged || rChanged) {
+                syncLayout();
+                scheduleRender(true);
+            }
+        },
+        setMinFontSize(px) {
+            if (disposed) {
+                return;
+            }
+            if (viewport.setMinFontSize(px)) {
+                syncLayout();
+                scheduleRender(true);
+            }
+        },
+        setFontFamily(family) {
+            if (disposed) {
+                return;
+            }
+            if (renderer.setFontFamily(family)) {
+                syncLayout();
+                scheduleRender(true);
+            }
+        },
+        setBoldIsBright(enabled) {
+            if (disposed) {
+                return;
+            }
+            if (renderer.setBoldIsBright(enabled)) {
+                scheduleRender(true);
+            }
         },
         setKeyInterceptor(fn) {
             input.setKeyInterceptor(fn);

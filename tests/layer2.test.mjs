@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { WasmTerminalEngine } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, readCell } from "../web/wasm-bridge.js";
 
 const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 
 function rowToString(row) {
     let s = "";
-    for (const c of row.cells) {
+    for (let i = 0; i < row.cols; i++) {
+        const c = readCell(row, i);
         if (c.width > 0) {
             s += String.fromCodePoint(c.cp);
         }
@@ -36,7 +37,7 @@ async function run() {
         assert.ok(frame.cursorRow >= 0 && frame.cursorRow < rows);
         assert.ok(frame.cursorCol >= 0 && frame.cursorCol < cols);
         for (const r of frame.dirtyRows) {
-            assert.equal(r.cells.length, cols);
+            assert.equal(r.cols, cols);
         }
     }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { WasmTerminalEngine } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, readCell } from "../web/wasm-bridge.js";
 
 const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 
@@ -16,16 +16,35 @@ async function run() {
     assert.equal(frame1.cursorCol, 7);
     assert.equal(frame1.dirtyRows.length, 5);
 
-    const row0 = frame1.dirtyRows[0].cells;
-    assert.equal(String.fromCodePoint(row0[0].cp, row0[1].cp, row0[2].cp, row0[3].cp, row0[4].cp), "Hello");
+    const row0 = frame1.dirtyRows[0];
+    assert.equal(
+        String.fromCodePoint(
+            readCell(row0, 0).cp,
+            readCell(row0, 1).cp,
+            readCell(row0, 2).cp,
+            readCell(row0, 3).cp,
+            readCell(row0, 4).cp,
+        ),
+        "Hello",
+    );
 
-    const row1 = frame1.dirtyRows[1].cells;
-    assert.equal(String.fromCodePoint(row1[0].cp, row1[1].cp, row1[2].cp, row1[3].cp, row1[4].cp), "World");
-    assert.equal(row1[0].fgKind, 1);
-    assert.equal(row1[0].fgR, 1);
-    assert.equal(row1[0].bgKind, 1);
-    assert.equal(row1[0].bgR, 4);
-    assert.equal(row1[6].cp, 233);
+    const row1 = frame1.dirtyRows[1];
+    assert.equal(
+        String.fromCodePoint(
+            readCell(row1, 0).cp,
+            readCell(row1, 1).cp,
+            readCell(row1, 2).cp,
+            readCell(row1, 3).cp,
+            readCell(row1, 4).cp,
+        ),
+        "World",
+    );
+    const r1c0 = readCell(row1, 0);
+    assert.equal(r1c0.fgKind, 1);
+    assert.equal(r1c0.fgR, 1);
+    assert.equal(r1c0.bgKind, 1);
+    assert.equal(r1c0.bgR, 4);
+    assert.equal(readCell(row1, 6).cp, 233);
 
     const frame2 = engine.render(0, false);
     assert.equal(frame2.dirtyRows.length, 0);
@@ -34,7 +53,7 @@ async function run() {
     const frame3 = engine.render(0, false);
     assert.equal(frame3.dirtyRows.length, 1);
     assert.equal(frame3.dirtyRows[0].rowIndex, 1);
-    assert.equal(frame3.dirtyRows[0].cells[7].cp, 33);
+    assert.equal(readCell(frame3.dirtyRows[0], 7).cp, 33);
 
     assert.deepEqual(Array.from(engine.encodeKey({ key: "c", ctrl: true })), [3]);
     assert.deepEqual(Array.from(engine.encodeKey({ key: "w", ctrl: true })), [23]);
@@ -44,8 +63,8 @@ async function run() {
     const other = await WasmTerminalEngine.create(wasmBytes, { cols: 10, rows: 3, scrollbackCap: 10 });
     other.write("XYZ");
     const otherFrame = other.render(0, true);
-    assert.equal(otherFrame.dirtyRows[0].cells[0].cp, 88);
-    assert.equal(frame3.dirtyRows[0].cells[0].cp, 87);
+    assert.equal(readCell(otherFrame.dirtyRows[0], 0).cp, 88);
+    assert.equal(readCell(frame3.dirtyRows[0], 0).cp, 87);
     other.dispose();
 
     const baselineMem = engine.liveBytes();
