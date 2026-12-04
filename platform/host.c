@@ -541,6 +541,46 @@ uint32_t term_get_text(uint32_t handle, uint32_t sr, uint32_t sc, uint32_t er, u
     return store_result(handle, &res);
 }
 
+uint32_t term_get_hyperlink(uint32_t handle, uint32_t abs_row, uint32_t col) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        return 0u;
+    }
+    StateAndBytes res;
+    roc_get_hyperlink(&res, handles[handle - 1u], abs_row, col);
+    return store_result(handle, &res);
+}
+
+uint32_t term_take_osc52(uint32_t handle) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        return 0u;
+    }
+    StateAndBytes res;
+    roc_take_osc52(&res, handles[handle - 1u]);
+    return store_result(handle, &res);
+}
+
+uint32_t term_get_prompt_marks(uint32_t handle) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        return 0u;
+    }
+    StateAndBytes res;
+    roc_get_prompt_marks(&res, handles[handle - 1u]);
+    return store_result(handle, &res);
+}
+
+uint32_t term_take_prompt_marks(uint32_t handle) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        return 0u;
+    }
+    StateAndBytes res;
+    roc_take_prompt_marks(&res, handles[handle - 1u]);
+    return store_result(handle, &res);
+}
+
 uint32_t term_out_ptr(void) {
     if (!has_staged_out) {
         return 0u;

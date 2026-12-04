@@ -4,12 +4,16 @@ app [
 	encode_mouse,
 	encode_paste,
 	encode_wheel,
+	get_hyperlink,
+	get_prompt_marks,
 	get_text,
 	get_title,
 	render,
 	reset,
 	resize,
 	set_default_colors,
+	take_osc52,
+	take_prompt_marks,
 	take_replies,
 	write,
 ] {
@@ -82,4 +86,28 @@ get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8)
 get_text = |term, start_row, start_col, end_row, end_col| {
 	terminal: term,
 	out: term.extract_text({ start_row, start_col, end_row, end_col }),
+}
+
+get_hyperlink : Terminal, U32, U32 -> { terminal : Terminal, out : List(U8) }
+get_hyperlink = |term, abs_row, col| {
+	terminal: term,
+	out: term.hyperlink_at({ abs_row, col }),
+}
+
+take_osc52 : Terminal -> { terminal : Terminal, out : List(U8) }
+take_osc52 = |term| {
+	taken = term.take_osc52()
+	{ terminal: taken.terminal, out: taken.bytes }
+}
+
+get_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) }
+get_prompt_marks = |term| {
+	terminal: term,
+	out: term.prompt_marks_bytes(),
+}
+
+take_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) }
+take_prompt_marks = |term| {
+	taken = term.take_prompt_marks()
+	{ terminal: taken.terminal, out: taken.bytes }
 }
