@@ -59,4 +59,12 @@ Cell := {
 		..self,
 		cp: U32.bitwise_or(grapheme_flag_bit, id),
 	}
+
+	is_default_blank : Cell -> Bool
+	is_default_blank = |self|
+		self.cp == ' '
+			and self.fg == Color.Default
+			and self.bg == Color.Default
+			and self.attrs == 0
+			and self.width == 1
 }

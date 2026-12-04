@@ -4,37 +4,8 @@ import Cursor
 import Row
 import Scrollback
 
-is_default_blank : Cell -> Bool
-is_default_blank = |cell|
-	cell.cp == ' '
-		and cell.fg == Color.Default
-		and cell.bg == Color.Default
-		and cell.attrs == 0
-		and cell.width == 1
-
 is_blank_row : Row -> Bool
-is_blank_row = |row| row.ul_colors.is_empty() and row.cells.all(is_default_blank)
-
-last_non_blank_len : Row -> U64
-last_non_blank_len = |row| {
-	var $last = 0.U64
-	var $index = 0.U64
-	for cell in row.cells {
-		if !is_default_blank(cell) {
-			$last = $index + 1
-		}
-		$index = $index + 1
-	}
-	if !row.ul_colors.is_empty() {
-		for e in row.ul_colors {
-			end = e.col.to_u64() + 1
-			if end > $last and end <= row.cells.len() {
-				$last = end
-			}
-		}
-	}
-	$last
-}
+is_blank_row = |row| row.ul_colors.is_empty() and row.cells.all(Cell.is_default_blank)
 
 row_at : Scrollback, List(Row), U64 -> Row
 row_at = |scrollback, grid, idx| {
@@ -129,7 +100,7 @@ Reflow :: [].{
 						$has_cur = True
 						$cur_offset = base_off + cursor_abs_col
 					}
-					raw_trimmed = last_non_blank_len(row)
+					raw_trimmed = Row.trimmed_len(row)
 					trimmed = if row.wrapped and row.wrap_pad == Row.WrapPad.WideCharPad and row.cells.len() > 0 {
 						U64.min(raw_trimmed, row.cells.len() - 1)
 					} else {
@@ -162,10 +133,13 @@ Reflow :: [].{
 					$new_cur_col = 0
 					$found_cursor = True
 				}
-				$out_rows = $out_rows.append(Row.blank(next_cols))
+				$out_rows = $out_rows.append(
+					Row.{ cells: [], ul_colors: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False },
+				)
 			} else {
 				has_uls = !$logical_uls.is_empty()
-				var $cur_row_cells = List.with_capacity(next_cols.to_u64())
+				init_cap = U64.min($logical_cells.len(), next_cols.to_u64())
+				var $cur_row_cells = List.with_capacity(init_cap)
 				var $cur_row_uls = []
 				var $col = 0.U32
 				var $placed_cur = False
@@ -176,7 +150,8 @@ Reflow :: [].{
 						if $col + width > next_cols and $col > 0 {
 							wrap_pad = if ($col + 1 == next_cols and width == 2) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
 							$out_rows = $out_rows.append(pad_row({ cells: $cur_row_cells, ul_colors: $cur_row_uls, next_cols, wrapped: True, wrap_pad }))
-							$cur_row_cells = List.with_capacity(next_cols.to_u64())
+							rem_cap = U64.min($logical_cells.len() - $cell_idx, next_cols.to_u64())
+							$cur_row_cells = List.with_capacity(rem_cap)
 							$cur_row_uls = []
 							$col = 0
 						}
@@ -211,7 +186,9 @@ Reflow :: [].{
 					$new_cur_col = end_col.to_u64()
 					$found_cursor = True
 				}
-				$out_rows = $out_rows.append(pad_row({ cells: $cur_row_cells, ul_colors: $cur_row_uls, next_cols, wrapped: False, wrap_pad: Row.WrapPad.NoPad }))
+				$out_rows = $out_rows.append(
+					Row.{ cells: $cur_row_cells, ul_colors: $cur_row_uls, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False },
+				)
 			}
 		}
 
@@ -241,11 +218,16 @@ Reflow :: [].{
 		for gr in 0..<rows64 {
 			src_idx = grid_start + gr
 			row = if src_idx < $out_rows.len() {
-				$out_rows.get(src_idx) ?? crash "Reflow.reflow_normal: grid slice index out of bounds"
+				src = $out_rows.get(src_idx) ?? crash "Reflow.reflow_normal: grid slice index out of bounds"
+				if src.cells.len() < next_cols.to_u64() {
+					pad_row({ cells: src.cells, ul_colors: src.ul_colors, next_cols, wrapped: src.wrapped, wrap_pad: src.wrap_pad })
+				} else {
+					{ ..src, dirty: True }
+				}
 			} else {
 				Row.blank(next_cols)
 			}
-			$next_grid = $next_grid.append({ ..row, dirty: True })
+			$next_grid = $next_grid.append(row)
 		}
 
 		rel_row = if ($new_cur_row >= grid_start) ($new_cur_row - grid_start).to_u32_wrap() else 0
