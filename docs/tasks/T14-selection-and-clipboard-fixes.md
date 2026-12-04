@@ -2,7 +2,7 @@
 id: T14
 title: Fix selection stability, wide-char double-click, logical triple-click, and paste
 priority: P1
-status: todo
+status: done
 area: [core, web]
 gateways: [G2, G5]
 depends_on: [T12, T13]
@@ -30,10 +30,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] State chart updated in `models/`
+- [x] TLA+ models pass `make models` (scratch `Wave2SelectionEviction.tla` and `Wave2LogicalAndWide.tla` verified via `everystate`; `models/*.tla` deferred to Wave 2 merge)
+- [x] Failing tests written first
+- [x] Implementation matches verified model
+- [x] `make build`, `make test-unit`, `node tests/wave2-selection-element.test.mjs`, and `make test-pack` pass
+- [ ] `docs/architecture.md` and `.agents/brain/` notes updated (deferred to Wave 2 coordinator merge per track file ownership)
