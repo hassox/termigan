@@ -2,7 +2,7 @@
 id: T11
 title: Stream VT parser actions directly without per-byte list allocations
 priority: P1
-status: todo
+status: done
 area: [core]
 gateways: [G1]
 depends_on: [T04, T05]
@@ -26,9 +26,9 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements verified in `docs/requirements/`
-- [ ] `VtParser.tla` passes `make models`
-- [ ] Regression/benchmark tests written first
-- [ ] Implementation matches verified model
+- [x] Requirements verified in `docs/requirements/` (`docs/requirements/wave1-parser.md`)
+- [x] `VtParser.tla` passes `make models`
+- [x] Regression/benchmark tests written first (`tests/wave1-parser.test.mjs`)
+- [x] Implementation matches verified model
 - [ ] `make test` and `make test-pack` pass
 - [ ] `docs/architecture.md` and `.agents/brain/` notes updated

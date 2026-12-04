@@ -997,6 +997,14 @@ apply_action = |self, action|
 		OscDispatch(osc) => apply_osc(self, osc)
 	}
 
+apply_step_result : Terminal, Parser.StepActions -> Terminal
+apply_step_result = |self, actions|
+	match actions {
+		None => self
+		One(action) => apply_action(self, action)
+		Two(first, second) => apply_action(apply_action(self, first), second)
+	}
+
 visible_rows_for_offset : Terminal, U32 -> { visible_rows : List(Row), effective_offset : U32 }
 visible_rows_for_offset = |self, requested_offset|
 	if self.modes.is_alt_screen() {
@@ -1137,12 +1145,14 @@ Terminal :: {
 
 	write : Terminal, List(U8) -> Terminal
 	write = |self, bytes| {
-		fed = self.parser.feed(bytes)
-		var $term = { ..self, parser: fed.parser }
-		for action in fed.actions {
-			$term = apply_action($term, action)
+		var $parser = self.parser
+		var $term = { ..self, parser: Parser.init }
+		for byte in bytes {
+			{ parser: next_parser, actions } = Parser.step($parser, byte)
+			$parser = next_parser
+			$term = apply_step_result($term, actions)
 		}
-		$term
+		{ ..$term, parser: $parser }
 	}
 
 	cell_at : Terminal, { row : U32, col : U32 } -> Try(Cell, [OutOfBounds])
