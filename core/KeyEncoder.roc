@@ -1,3 +1,4 @@
+import KeyboardProtocol
 import Modes
 
 has_shift : U8 -> Bool
@@ -9,6 +10,9 @@ has_alt = |mods| U8.bitwise_and(mods, 2) != 0
 has_ctrl : U8 -> Bool
 has_ctrl = |mods| U8.bitwise_and(mods, 4) != 0
 
+has_meta : U8 -> Bool
+has_meta = |mods| U8.bitwise_and(mods, 8) != 0
+
 xterm_mod_param : U8 -> U8
 xterm_mod_param = |mods| {
 	shift_bit = if (has_shift(mods)) 1.U8 else 0.U8
@@ -17,9 +21,26 @@ xterm_mod_param = |mods| {
 	1 + shift_bit + alt_bit + ctrl_bit
 }
 
-csi_letter : { letter : U8, mods : U8, cursor_keys : Modes.CursorKeyMode } -> List(U8)
-csi_letter = |{ letter, mods, cursor_keys }| {
-	mod_param = xterm_mod_param(mods)
+enhanced_mod_param : U8 -> U8
+enhanced_mod_param = |mods| {
+	meta_bit = if (has_meta(mods)) 8.U8 else 0.U8
+	xterm_mod_param(mods) + meta_bit
+}
+
+csi_u : { codepoint : U32, mod_param : U8 } -> List(U8)
+csi_u = |{ codepoint, mod_param }|
+	if mod_param > 1 {
+		"\u(001b)[${codepoint.to_str()};${mod_param.to_str()}u".to_utf8()
+	} else {
+		"\u(001b)[${codepoint.to_str()}u".to_utf8()
+	}
+
+csi_modify_other : { mod_param : U8, codepoint : U32 } -> List(U8)
+csi_modify_other = |{ mod_param, codepoint }|
+	"\u(001b)[27;${mod_param.to_str()};${codepoint.to_str()}~".to_utf8()
+
+csi_letter : { letter : U8, mod_param : U8, cursor_keys : Modes.CursorKeyMode } -> List(U8)
+csi_letter = |{ letter, mod_param, cursor_keys }|
 	if mod_param > 1 {
 		"\u(001b)[1;${mod_param.to_str()}".to_utf8().append(letter)
 	} else {
@@ -28,27 +49,50 @@ csi_letter = |{ letter, mods, cursor_keys }| {
 			Normal => [0x1b, '[', letter]
 		}
 	}
-}
 
-csi_tilde : { code : U32, mods : U8 } -> List(U8)
-csi_tilde = |{ code, mods }| {
-	mod_param = xterm_mod_param(mods)
+csi_tilde : { code : U32, mod_param : U8 } -> List(U8)
+csi_tilde = |{ code, mod_param }|
 	if mod_param > 1 {
 		"\u(001b)[${code.to_str()};${mod_param.to_str()}~".to_utf8()
 	} else {
 		"\u(001b)[${code.to_str()}~".to_utf8()
 	}
-}
 
-ss3_or_csi : { letter : U8, mods : U8 } -> List(U8)
-ss3_or_csi = |{ letter, mods }| {
-	mod_param = xterm_mod_param(mods)
+ss3_or_csi : { letter : U8, mod_param : U8 } -> List(U8)
+ss3_or_csi = |{ letter, mod_param }|
 	if mod_param > 1 {
 		"\u(001b)[1;${mod_param.to_str()}".to_utf8().append(letter)
 	} else {
 		[0x1b, 'O', letter]
 	}
-}
+
+encode_nav_or_fn_key : { key : Str, mod_param : U8, cursor_keys : Modes.CursorKeyMode } -> Try(List(U8), [NotNavOrFn])
+encode_nav_or_fn_key = |{ key, mod_param, cursor_keys }|
+	match key {
+		"ArrowUp" => Ok(csi_letter({ letter: 'A', mod_param, cursor_keys }))
+		"ArrowDown" => Ok(csi_letter({ letter: 'B', mod_param, cursor_keys }))
+		"ArrowRight" => Ok(csi_letter({ letter: 'C', mod_param, cursor_keys }))
+		"ArrowLeft" => Ok(csi_letter({ letter: 'D', mod_param, cursor_keys }))
+		"Home" => Ok(csi_letter({ letter: 'H', mod_param, cursor_keys }))
+		"End" => Ok(csi_letter({ letter: 'F', mod_param, cursor_keys }))
+		"Insert" => Ok(csi_tilde({ code: 2, mod_param }))
+		"Delete" => Ok(csi_tilde({ code: 3, mod_param }))
+		"PageUp" => Ok(csi_tilde({ code: 5, mod_param }))
+		"PageDown" => Ok(csi_tilde({ code: 6, mod_param }))
+		"F1" => Ok(ss3_or_csi({ letter: 'P', mod_param }))
+		"F2" => Ok(ss3_or_csi({ letter: 'Q', mod_param }))
+		"F3" => Ok(ss3_or_csi({ letter: 'R', mod_param }))
+		"F4" => Ok(ss3_or_csi({ letter: 'S', mod_param }))
+		"F5" => Ok(csi_tilde({ code: 15, mod_param }))
+		"F6" => Ok(csi_tilde({ code: 17, mod_param }))
+		"F7" => Ok(csi_tilde({ code: 18, mod_param }))
+		"F8" => Ok(csi_tilde({ code: 19, mod_param }))
+		"F9" => Ok(csi_tilde({ code: 20, mod_param }))
+		"F10" => Ok(csi_tilde({ code: 21, mod_param }))
+		"F11" => Ok(csi_tilde({ code: 23, mod_param }))
+		"F12" => Ok(csi_tilde({ code: 24, mod_param }))
+		_ => Err(NotNavOrFn)
+	}
 
 ctrl_byte : U8 -> Try(U8, [NotCtrl])
 ctrl_byte = |byte|
@@ -93,6 +137,179 @@ with_alt = |{ alt, seq }|
 		seq
 	}
 
+is_utf8_cont : U8 -> Bool
+is_utf8_cont = |byte| byte >= 0x80 and byte <= 0xbf
+
+decode_single_scalar : List(U8) -> Try(U32, [NotSingleScalar])
+decode_single_scalar = |bytes|
+	match bytes {
+		[b0] =>
+			if b0 < 0x80 {
+				Ok(b0.to_u32())
+			} else {
+				Err(NotSingleScalar)
+			}
+		[b0, b1] =>
+			if b0 >= 0xc2 and b0 <= 0xdf and is_utf8_cont(b1) {
+				Ok((b0 - 0xc0).to_u32() * 64 + (b1 - 0x80).to_u32())
+			} else {
+				Err(NotSingleScalar)
+			}
+		[b0, b1, b2] =>
+			if b0 >= 0xe0 and b0 <= 0xef and is_utf8_cont(b1) and is_utf8_cont(b2) {
+				Ok((b0 - 0xe0).to_u32() * 4096 + (b1 - 0x80).to_u32() * 64 + (b2 - 0x80).to_u32())
+			} else {
+				Err(NotSingleScalar)
+			}
+		[b0, b1, b2, b3] =>
+			if b0 >= 0xf0 and b0 <= 0xf4 and is_utf8_cont(b1) and is_utf8_cont(b2) and is_utf8_cont(b3) {
+				Ok(
+					(b0 - 0xf0).to_u32() * 262144
+						+ (b1 - 0x80).to_u32() * 4096
+						+ (b2 - 0x80).to_u32() * 64
+						+ (b3 - 0x80).to_u32(),
+				)
+			} else {
+				Err(NotSingleScalar)
+			}
+		_ => Err(NotSingleScalar)
+	}
+
+kitty_base_cp : { cp : U32, mod_param : U8 } -> U32
+kitty_base_cp = |{ cp, mod_param }|
+	if mod_param > 1 and cp >= 'A' and cp <= 'Z' {
+		cp + 32
+	} else {
+		cp
+	}
+
+encode_legacy_scalar : { bytes : List(U8), mods : U8 } -> List(U8)
+encode_legacy_scalar = |{ bytes, mods }| {
+	ctrl = has_ctrl(mods)
+	alt = has_alt(mods)
+	match bytes {
+		[single] =>
+			if ctrl {
+				match ctrl_byte(single) {
+					Ok(control) => with_alt({ alt, seq: [control] })
+					Err(NotCtrl) => []
+				}
+			} else {
+				with_alt({ alt, seq: bytes })
+			}
+		_ =>
+			if is_single_multibyte_utf8(bytes) and !ctrl {
+				with_alt({ alt, seq: bytes })
+			} else {
+				[]
+			}
+	}
+}
+
+encode_legacy_key : { key : Str, mods : U8, modes : Modes } -> List(U8)
+encode_legacy_key = |{ key, mods, modes }| {
+	ctrl = has_ctrl(mods)
+	alt = has_alt(mods)
+	shift = has_shift(mods)
+	cursor_keys = modes.cursor_keys
+	match key {
+		"Enter" => with_alt({ alt, seq: [13] })
+		"Tab" =>
+			if shift {
+				[0x1b, '[', 'Z']
+			} else {
+				with_alt({ alt, seq: [9] })
+			}
+		"Escape" => with_alt({ alt, seq: [27] })
+		"Backspace" => {
+			base = if (ctrl) [8.U8] else [127.U8]
+			with_alt({ alt, seq: base })
+		}
+		_ =>
+			match encode_nav_or_fn_key({ key, mod_param: xterm_mod_param(mods), cursor_keys }) {
+				Ok(seq) => seq
+				Err(NotNavOrFn) => encode_legacy_scalar({ bytes: key.to_utf8(), mods })
+			}
+	}
+}
+
+encode_kitty_key : { key : Str, mods : U8, modes : Modes, report_all : Bool } -> List(U8)
+encode_kitty_key = |{ key, mods, modes, report_all }| {
+	mod_param = enhanced_mod_param(mods)
+	has_non_shift = has_ctrl(mods) or has_alt(mods) or has_meta(mods)
+	match key {
+		"Escape" => csi_u({ codepoint: 27, mod_param })
+		"Enter" => if (mod_param > 1 or report_all) csi_u({ codepoint: 13, mod_param }) else [13]
+		"Tab" => if (mod_param > 1 or report_all) csi_u({ codepoint: 9, mod_param }) else [9]
+		"Backspace" => if (mod_param > 1 or report_all) csi_u({ codepoint: 127, mod_param }) else [127]
+		_ =>
+			match encode_nav_or_fn_key({ key, mod_param, cursor_keys: modes.cursor_keys }) {
+				Ok(seq) => seq
+				Err(NotNavOrFn) => {
+					bytes = key.to_utf8()
+					match decode_single_scalar(bytes) {
+						Ok(cp) =>
+							if has_non_shift or report_all {
+								csi_u({ codepoint: kitty_base_cp({ cp, mod_param }), mod_param })
+							} else {
+								bytes
+							}
+						Err(NotSingleScalar) => []
+					}
+				}
+			}
+	}
+}
+
+encode_modify_other_key : { key : Str, mods : U8, modes : Modes, level : KeyboardProtocol.ModifyOtherKeys } -> List(U8)
+encode_modify_other_key = |{ key, mods, modes, level }| {
+	mod_param = enhanced_mod_param(mods)
+	has_non_shift = has_ctrl(mods) or has_alt(mods) or has_meta(mods)
+	shift = has_shift(mods)
+	match key {
+		"Enter" => if (mod_param > 1) csi_modify_other({ mod_param, codepoint: 13 }) else [13]
+		"Tab" =>
+			if has_non_shift {
+				csi_modify_other({ mod_param, codepoint: 9 })
+			} else if shift {
+				[0x1b, '[', 'Z']
+			} else {
+				[9]
+			}
+		"Backspace" => if (mod_param > 1) csi_modify_other({ mod_param, codepoint: 127 }) else [127]
+		"Escape" => if (mod_param > 1) csi_modify_other({ mod_param, codepoint: 27 }) else [27]
+		_ =>
+			match encode_nav_or_fn_key({ key, mod_param: xterm_mod_param(mods), cursor_keys: modes.cursor_keys }) {
+				Ok(seq) => seq
+				Err(NotNavOrFn) => {
+					bytes = key.to_utf8()
+					match bytes {
+						[single] =>
+							match level {
+								AllModified =>
+									if has_non_shift or (single == ' ' and shift) {
+										csi_modify_other({ mod_param, codepoint: single.to_u32() })
+									} else {
+										bytes
+									}
+								ExceptionsOnly =>
+									if has_ctrl(mods) {
+										match ctrl_byte(single) {
+											Ok(control) => with_alt({ alt: has_alt(mods), seq: [control] })
+											Err(NotCtrl) => csi_modify_other({ mod_param, codepoint: single.to_u32() })
+										}
+									} else {
+										with_alt({ alt: has_alt(mods), seq: bytes })
+									}
+								Off => encode_legacy_scalar({ bytes, mods })
+							}
+						_ => encode_legacy_scalar({ bytes, mods })
+					}
+				}
+			}
+	}
+}
+
 encode_sgr_mouse : { button_code : U32, col : U32, row : U32, suffix : Str } -> List(U8)
 encode_sgr_mouse = |{ button_code, col, row, suffix }|
 	"\u(001b)[<${button_code.to_str()};${(col + 1).to_str()};${(row + 1).to_str()}${suffix}".to_utf8()
@@ -134,66 +351,18 @@ KeyEncoder :: [].{
 			}
 	}
 
-	encode_key : { key : Str, mods : U8, modes : Modes } -> List(U8)
-	encode_key = |{ key, mods, modes }| {
-		ctrl = has_ctrl(mods)
-		alt = has_alt(mods)
-		shift = has_shift(mods)
-		cursor_keys = modes.cursor_keys
-		match key {
-			"Enter" => with_alt({ alt, seq: [13] })
-			"Tab" =>
-				if shift {
-					[0x1b, '[', 'Z']
-				} else {
-					with_alt({ alt, seq: [9] })
-				}
-			"Escape" => with_alt({ alt, seq: [27] })
-			"Backspace" => {
-				base = if (ctrl) [8.U8] else [127.U8]
-				with_alt({ alt, seq: base })
-			}
-			"ArrowUp" => csi_letter({ letter: 'A', mods, cursor_keys })
-			"ArrowDown" => csi_letter({ letter: 'B', mods, cursor_keys })
-			"ArrowRight" => csi_letter({ letter: 'C', mods, cursor_keys })
-			"ArrowLeft" => csi_letter({ letter: 'D', mods, cursor_keys })
-			"Home" => csi_letter({ letter: 'H', mods, cursor_keys })
-			"End" => csi_letter({ letter: 'F', mods, cursor_keys })
-			"Insert" => csi_tilde({ code: 2, mods })
-			"Delete" => csi_tilde({ code: 3, mods })
-			"PageUp" => csi_tilde({ code: 5, mods })
-			"PageDown" => csi_tilde({ code: 6, mods })
-			"F1" => ss3_or_csi({ letter: 'P', mods })
-			"F2" => ss3_or_csi({ letter: 'Q', mods })
-			"F3" => ss3_or_csi({ letter: 'R', mods })
-			"F4" => ss3_or_csi({ letter: 'S', mods })
-			"F5" => csi_tilde({ code: 15, mods })
-			"F6" => csi_tilde({ code: 17, mods })
-			"F7" => csi_tilde({ code: 18, mods })
-			"F8" => csi_tilde({ code: 19, mods })
-			"F9" => csi_tilde({ code: 20, mods })
-			"F10" => csi_tilde({ code: 21, mods })
-			"F11" => csi_tilde({ code: 23, mods })
-			"F12" => csi_tilde({ code: 24, mods })
-			_ => {
-				bytes = key.to_utf8()
-				match bytes {
-					[single] =>
-						if ctrl {
-							match ctrl_byte(single) {
-								Ok(control) => with_alt({ alt, seq: [control] })
-								Err(NotCtrl) => []
-							}
-						} else {
-							with_alt({ alt, seq: bytes })
-						}
-					_ =>
-						if is_single_multibyte_utf8(bytes) and !ctrl {
-							with_alt({ alt, seq: bytes })
-						} else {
-							[]
-						}
-				}
+	encode_key : { key : Str, mods : U8, modes : Modes, kb_proto : KeyboardProtocol } -> List(U8)
+	encode_key = |{ key, mods, modes, kb_proto }| {
+		flags = kb_proto.active_flags(modes.screen)
+		disambiguate = KeyboardProtocol.has_disambiguate(flags)
+		report_all = KeyboardProtocol.has_report_all(flags)
+		if disambiguate or report_all {
+			encode_kitty_key({ key, mods, modes, report_all })
+		} else {
+			match kb_proto.modify_other_keys_level() {
+				Off => encode_legacy_key({ key, mods, modes })
+				ExceptionsOnly => encode_modify_other_key({ key, mods, modes, level: ExceptionsOnly })
+				AllModified => encode_modify_other_key({ key, mods, modes, level: AllModified })
 			}
 		}
 	}
@@ -283,7 +452,7 @@ KeyEncoder :: [].{
 				match modes.screen {
 					Alternate => {
 						key = if (is_up) "ArrowUp" else "ArrowDown"
-						one = KeyEncoder.encode_key({ key, mods: 0, modes })
+						one = KeyEncoder.encode_key({ key, mods: 0, modes, kb_proto: KeyboardProtocol.default })
 						repeat_bytes(one, steps)
 					}
 					Normal => []
@@ -300,12 +469,61 @@ expect [
 	(" ", 4, [0]),
 	("Enter", 0, [13]),
 	("F5", 4, "\u(001b)[15;5~".to_utf8()),
-].all(|(key, mods, expected)| KeyEncoder.encode_key({ key, mods, modes: Modes.default }) == expected)
+].all(|(key, mods, expected)| KeyEncoder.encode_key({ key, mods, modes: Modes.default, kb_proto: KeyboardProtocol.default }) == expected)
 
 ## Application cursor key mode encodes ArrowUp as SS3 A.
 expect {
 	modes = { ..Modes.default, cursor_keys: Modes.CursorKeyMode.Application }
-	KeyEncoder.encode_key({ key: "ArrowUp", mods: 0, modes }) == [27, 'O', 'A']
+	KeyEncoder.encode_key({ key: "ArrowUp", mods: 0, modes, kb_proto: KeyboardProtocol.default }) == [27, 'O', 'A']
+}
+
+expect {
+	kp = KeyboardProtocol.default.push_flags({ screen: Normal, raw_flags: 1 })
+	[
+		("Escape", 0, "\u(001b)[27u".to_utf8()),
+		("Escape", 1, "\u(001b)[27;2u".to_utf8()),
+		("Enter", 0, [13]),
+		("Enter", 1, "\u(001b)[13;2u".to_utf8()),
+		("Enter", 4, "\u(001b)[13;5u".to_utf8()),
+		("Tab", 0, [9]),
+		("Tab", 1, "\u(001b)[9;2u".to_utf8()),
+		("Tab", 4, "\u(001b)[9;5u".to_utf8()),
+		("Backspace", 0, [127]),
+		("Backspace", 1, "\u(001b)[127;2u".to_utf8()),
+		("i", 4, "\u(001b)[105;5u".to_utf8()),
+		("[", 4, "\u(001b)[91;5u".to_utf8()),
+		("c", 4, "\u(001b)[99;5u".to_utf8()),
+		("a", 2, "\u(001b)[97;3u".to_utf8()),
+		("A", 5, "\u(001b)[97;6u".to_utf8()),
+		("a", 8, "\u(001b)[97;9u".to_utf8()),
+		("é", 4, "\u(001b)[233;5u".to_utf8()),
+		("A", 1, "A".to_utf8()),
+	].all(|(key, mods, expected)| KeyEncoder.encode_key({ key, mods, modes: Modes.default, kb_proto: kp }) == expected)
+}
+
+expect {
+	kp_all = KeyboardProtocol.default.push_flags({ screen: Normal, raw_flags: 8 })
+	[
+		("Enter", 0, "\u(001b)[13u".to_utf8()),
+		("Tab", 0, "\u(001b)[9u".to_utf8()),
+		("Backspace", 0, "\u(001b)[127u".to_utf8()),
+		("a", 0, "\u(001b)[97u".to_utf8()),
+		("A", 1, "\u(001b)[97;2u".to_utf8()),
+	].all(|(key, mods, expected)| KeyEncoder.encode_key({ key, mods, modes: Modes.default, kb_proto: kp_all }) == expected)
+}
+
+expect {
+	mok1 = KeyboardProtocol.default.set_modify_other_keys(ExceptionsOnly)
+	mok2 = KeyboardProtocol.default.set_modify_other_keys(AllModified)
+	kitty_over_mok2 = mok2.push_flags({ screen: Normal, raw_flags: 1 })
+	KeyEncoder.encode_key({ key: "Enter", mods: 1, modes: Modes.default, kb_proto: mok1 }) == "\u(001b)[27;2;13~".to_utf8()
+		and KeyEncoder.encode_key({ key: "Tab", mods: 4, modes: Modes.default, kb_proto: mok1 }) == "\u(001b)[27;5;9~".to_utf8()
+		and KeyEncoder.encode_key({ key: "Tab", mods: 1, modes: Modes.default, kb_proto: mok1 }) == "\u(001b)[Z".to_utf8()
+		and KeyEncoder.encode_key({ key: "i", mods: 4, modes: Modes.default, kb_proto: mok1 }) == [9]
+		and KeyEncoder.encode_key({ key: "1", mods: 4, modes: Modes.default, kb_proto: mok1 }) == "\u(001b)[27;5;49~".to_utf8()
+		and KeyEncoder.encode_key({ key: "i", mods: 4, modes: Modes.default, kb_proto: mok2 }) == "\u(001b)[27;5;105~".to_utf8()
+		and KeyEncoder.encode_key({ key: "[", mods: 4, modes: Modes.default, kb_proto: mok2 }) == "\u(001b)[27;5;91~".to_utf8()
+		and KeyEncoder.encode_key({ key: "Enter", mods: 1, modes: Modes.default, kb_proto: kitty_over_mok2 }) == "\u(001b)[13;2u".to_utf8()
 }
 
 ## Bracketed paste normalizes LF to CR and wraps with CSI 200~/201~.
