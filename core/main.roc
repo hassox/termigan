@@ -6,6 +6,7 @@ package
 		Cursor,
 		FrameCodec,
 		KeyEncoder,
+		KeyboardProtocol,
 		Modes,
 		Parser,
 		Row,

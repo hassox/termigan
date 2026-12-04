@@ -9,20 +9,36 @@ VARIABLES
     mouseMode,
     mouseButtonDown,
     lastMotionKey,
+    activeScreen,
+    kittyNormal,
+    kittyAlt,
+    modifyOtherKeys,
     lastEvent,
     lastPrevented,
     lastEmitted,
     lastPasteBracketed,
     lastPasteSanitized,
     lastPastePayloadUnsafe,
-    lastAppCursorEncoded
+    lastAppCursorEncoded,
+    lastKeyProtocol,
+    lastQueryReply
 
 vars == <<
     focusState, bracketedPaste, appCursorKeys, hasSelection,
     mouseMode, mouseButtonDown, lastMotionKey,
+    activeScreen, kittyNormal, kittyAlt, modifyOtherKeys,
     lastEvent, lastPrevented, lastEmitted,
-    lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded
+    lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe,
+    lastAppCursorEncoded, lastKeyProtocol, lastQueryReply
 >>
+
+ActiveKittyFlags ==
+    IF activeScreen = "normal" THEN kittyNormal ELSE kittyAlt
+
+EffectiveKeyProtocol ==
+    IF ActiveKittyFlags = 1 THEN "kitty"
+    ELSE IF modifyOtherKeys > 0 THEN "modify_other"
+    ELSE "legacy"
 
 Init ==
     /\ focusState = "unfocused"
@@ -32,6 +48,10 @@ Init ==
     /\ mouseMode = "off"
     /\ mouseButtonDown = FALSE
     /\ lastMotionKey = 0
+    /\ activeScreen = "normal"
+    /\ kittyNormal = 0
+    /\ kittyAlt = 0
+    /\ modifyOtherKeys = 0
     /\ lastEvent = "none"
     /\ lastPrevented = FALSE
     /\ lastEmitted = FALSE
@@ -39,6 +59,8 @@ Init ==
     /\ lastPasteSanitized = FALSE
     /\ lastPastePayloadUnsafe = FALSE
     /\ lastAppCursorEncoded = FALSE
+    /\ lastKeyProtocol = "none"
+    /\ lastQueryReply = 0
 
 Focus ==
     /\ focusState = "unfocused"
@@ -46,7 +68,9 @@ Focus ==
     /\ lastEvent' = "focus"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 Blur ==
     /\ focusState /= "unfocused"
@@ -54,7 +78,9 @@ Blur ==
     /\ lastEvent' = "blur"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 StartComposition ==
     /\ focusState = "focused"
@@ -62,7 +88,9 @@ StartComposition ==
     /\ lastEvent' = "comp_start"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 EndComposition ==
     /\ focusState = "composing"
@@ -70,28 +98,36 @@ EndComposition ==
     /\ lastEvent' = "comp_end"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = TRUE
-    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 KeydownUnfocused ==
     /\ focusState = "unfocused"
     /\ lastEvent' = "keydown_unfocused"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 KeydownComposing ==
     /\ focusState = "composing"
     /\ lastEvent' = "keydown_composing"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 KeydownHostClaimed ==
     /\ focusState = "focused"
     /\ lastEvent' = "keydown_host"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 KeydownTerminal ==
     /\ focusState = "focused"
@@ -99,14 +135,18 @@ KeydownTerminal ==
     /\ lastPrevented' = TRUE
     /\ lastEmitted' = TRUE
     /\ lastAppCursorEncoded' = appCursorKeys
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe>>
+    /\ lastKeyProtocol' = EffectiveKeyProtocol
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe>>
 
 SendKey ==
     /\ lastEvent' = "send_key"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = TRUE
     /\ lastAppCursorEncoded' = appCursorKeys
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe>>
+    /\ lastKeyProtocol' = EffectiveKeyProtocol
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe>>
 
 Paste ==
     \E rawHasEscape \in BOOLEAN :
@@ -117,7 +157,9 @@ Paste ==
         /\ lastPasteBracketed' = bracketedPaste
         /\ lastPasteSanitized' = bracketedPaste
         /\ lastPastePayloadUnsafe' = (~bracketedPaste /\ rawHasEscape)
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastAppCursorEncoded>>
 
 ToggleModes ==
     \E bp \in BOOLEAN, ack \in BOOLEAN, sel \in BOOLEAN :
@@ -127,7 +169,9 @@ ToggleModes ==
         /\ lastEvent' = "mode_change"
         /\ lastPrevented' = FALSE
         /\ lastEmitted' = FALSE
-        /\ UNCHANGED <<focusState, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 SetMouseMode ==
     \E m \in {"off", "click", "button_motion", "any_motion"} :
@@ -136,7 +180,9 @@ SetMouseMode ==
         /\ lastEvent' = "mouse_mode_change"
         /\ lastPrevented' = FALSE
         /\ lastEmitted' = FALSE
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseButtonDown, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseButtonDown, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 MouseDown ==
     \E shift \in BOOLEAN :
@@ -147,7 +193,9 @@ MouseDown ==
         /\ lastEvent' = "mouse_down"
         /\ lastPrevented' = TRUE
         /\ lastEmitted' = TRUE
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 MouseUp ==
     /\ mouseButtonDown = TRUE
@@ -156,7 +204,9 @@ MouseUp ==
     /\ lastEvent' = "mouse_up"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = (mouseMode /= "off")
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 MouseMoveDrag ==
     \E key \in {1, 2}, shift \in BOOLEAN :
@@ -172,7 +222,9 @@ MouseMoveDrag ==
                                 ELSE "mouse_move_drag"
            /\ lastEmitted' = (tracks /\ ~duplicate)
            /\ lastPrevented' = FALSE
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 MouseMoveHover ==
     \E key \in {1, 2}, inside \in BOOLEAN, shift \in BOOLEAN :
@@ -188,14 +240,18 @@ MouseMoveHover ==
                                 ELSE "mouse_move_hover"
            /\ lastEmitted' = (active /\ ~duplicate)
            /\ lastPrevented' = FALSE
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 MouseLeave ==
     /\ lastMotionKey' = 0
     /\ lastEvent' = "mouse_leave"
     /\ lastPrevented' = FALSE
     /\ lastEmitted' = FALSE
-    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 ContextMenu ==
     \E shift \in BOOLEAN :
@@ -204,7 +260,66 @@ ContextMenu ==
         /\ lastEvent' = IF suppress THEN "contextmenu_suppressed" ELSE "contextmenu_allowed"
         /\ lastPrevented' = suppress
         /\ lastEmitted' = FALSE
-        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+SwitchScreen ==
+    /\ activeScreen' = IF activeScreen = "normal" THEN "alt" ELSE "normal"
+    /\ lastEvent' = "screen_switch"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = FALSE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+UpdateKittyFlags ==
+    \E nextFlag \in {0, 1} :
+        /\ kittyNormal' = IF activeScreen = "normal" THEN nextFlag ELSE kittyNormal
+        /\ kittyAlt' = IF activeScreen = "alt" THEN nextFlag ELSE kittyAlt
+        /\ lastEvent' = "kitty_update"
+        /\ lastPrevented' = FALSE
+        /\ lastEmitted' = FALSE
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+QueryKittyFlags ==
+    /\ lastEvent' = "kitty_query"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = TRUE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = ActiveKittyFlags
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+SetModifyOtherKeys ==
+    \E lvl \in 0..2 :
+        /\ modifyOtherKeys' = lvl
+        /\ lastEvent' = "mok_update"
+        /\ lastPrevented' = FALSE
+        /\ lastEmitted' = FALSE
+        /\ lastKeyProtocol' = "none"
+        /\ lastQueryReply' = 0
+        /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+QueryModifyOtherKeys ==
+    /\ lastEvent' = "mok_query"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = TRUE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = modifyOtherKeys
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
+ResetKeyboardProtocol ==
+    /\ kittyNormal' = 0
+    /\ kittyAlt' = 0
+    /\ modifyOtherKeys' = 0
+    /\ lastEvent' = "kb_reset"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = FALSE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<focusState, bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
 Next ==
     \/ Focus
@@ -225,6 +340,12 @@ Next ==
     \/ MouseMoveHover
     \/ MouseLeave
     \/ ContextMenu
+    \/ SwitchScreen
+    \/ UpdateKittyFlags
+    \/ QueryKittyFlags
+    \/ SetModifyOtherKeys
+    \/ QueryModifyOtherKeys
+    \/ ResetKeyboardProtocol
 
 Spec == Init /\ [][Next]_vars
 
@@ -236,12 +357,18 @@ TypeOK ==
     /\ mouseMode \in {"off", "click", "button_motion", "any_motion"}
     /\ mouseButtonDown \in BOOLEAN
     /\ lastMotionKey \in 0..2
+    /\ activeScreen \in {"normal", "alt"}
+    /\ kittyNormal \in {0, 1}
+    /\ kittyAlt \in {0, 1}
+    /\ modifyOtherKeys \in 0..2
     /\ lastPrevented \in BOOLEAN
     /\ lastEmitted \in BOOLEAN
     /\ lastPasteBracketed \in BOOLEAN
     /\ lastPasteSanitized \in BOOLEAN
     /\ lastPastePayloadUnsafe \in BOOLEAN
     /\ lastAppCursorEncoded \in BOOLEAN
+    /\ lastKeyProtocol \in {"none", "legacy", "modify_other", "kitty"}
+    /\ lastQueryReply \in 0..2
 
 UnfocusedNeverCaptures ==
     (lastEvent = "keydown_unfocused") => (~lastPrevented /\ ~lastEmitted)
@@ -278,5 +405,23 @@ ContextMenuSuppressedOnlyInMouseMode ==
 
 ContextMenuAllowedNeverPrevented ==
     (lastEvent = "contextmenu_allowed") => ~lastPrevented
+
+KeyProtocolMatchesActiveMode ==
+    (lastEvent \in {"keydown_terminal", "send_key"}) => (lastEmitted /\ lastKeyProtocol = EffectiveKeyProtocol)
+
+KittyOverridesModifyOtherKeys ==
+    (lastEvent \in {"keydown_terminal", "send_key"} /\ ActiveKittyFlags = 1 /\ modifyOtherKeys > 0) => (lastKeyProtocol = "kitty")
+
+LegacyWhenProtocolsOff ==
+    (lastEvent \in {"keydown_terminal", "send_key"} /\ ActiveKittyFlags = 0 /\ modifyOtherKeys = 0) => (lastKeyProtocol = "legacy")
+
+KittyQueryMatchesActiveScreen ==
+    (lastEvent = "kitty_query") => (lastEmitted /\ ~lastPrevented /\ lastQueryReply = ActiveKittyFlags)
+
+ModifyOtherKeysQueryMatchesMode ==
+    (lastEvent = "mok_query") => (lastEmitted /\ ~lastPrevented /\ lastQueryReply = modifyOtherKeys)
+
+ResetClearsKeyboardProtocols ==
+    (lastEvent = "kb_reset") => (kittyNormal = 0 /\ kittyAlt = 0 /\ modifyOtherKeys = 0)
 
 =========================================================================

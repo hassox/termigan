@@ -3,6 +3,7 @@ import Codepoint
 import Color
 import Cursor
 import FrameCodec
+import KeyboardProtocol
 import KeyEncoder
 import Modes
 import Parser
@@ -756,12 +757,45 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 			mode = param_raw(params, { index: 0, default: 0 })
 			status = decrqm_private_status(self.modes, mode)
 			append_reply(self, "\u(001b)[?${mode.to_str()};${status.to_str()}$y".to_utf8())
+		} else if intermediate == 0 and final_byte == 'u' and params.is_empty() {
+			flags = self.kb_proto.active_flags(self.modes.screen)
+			append_reply(self, "\u(001b)[?${flags.to_str()}u".to_utf8())
+		} else if intermediate == 0 and final_byte == 'm' and params == [4] {
+			level = self.kb_proto.modify_other_keys_level().to_u8()
+			append_reply(self, "\u(001b)[>4;${level.to_str()}m".to_utf8())
 		} else {
 			self
 		}
 	} else if private_prefix == '>' {
 		if final_byte == 'c' {
 			append_reply(self, "\u(001b)[>0;10;1c".to_utf8())
+		} else if intermediate == 0 and final_byte == 'u' {
+			raw_flags = param_raw(params, { index: 0, default: 0 })
+			{ ..self, kb_proto: self.kb_proto.push_flags({ screen: self.modes.screen, raw_flags }) }
+		} else if intermediate == 0 and final_byte == 'm' and params.len() <= 2 and param_raw(params, { index: 0, default: 0 }) == 4 {
+			raw_level = param_raw(params, { index: 1, default: 0 })
+			match KeyboardProtocol.ModifyOtherKeys.from_param(raw_level) {
+				Ok(level) => { ..self, kb_proto: self.kb_proto.set_modify_other_keys(level) }
+				Err(InvalidLevel) => self
+			}
+		} else {
+			self
+		}
+	} else if private_prefix == '=' {
+		if intermediate == 0 and final_byte == 'u' {
+			raw_flags = param_raw(params, { index: 0, default: 0 })
+			raw_mode = param_or(params, { index: 1, default: 1 })
+			match KeyboardProtocol.SetMode.from_param(raw_mode) {
+				Ok(mode) => { ..self, kb_proto: self.kb_proto.set_flags({ screen: self.modes.screen, raw_flags, mode }) }
+				Err(InvalidSetMode) => self
+			}
+		} else {
+			self
+		}
+	} else if private_prefix == '<' {
+		if intermediate == 0 and final_byte == 'u' {
+			count = param_or(params, { index: 0, default: 1 })
+			{ ..self, kb_proto: self.kb_proto.pop_flags({ screen: self.modes.screen, count }) }
 		} else {
 			self
 		}
@@ -1092,6 +1126,7 @@ Terminal :: {
 	cursor : Cursor,
 	style : Style,
 	modes : Modes,
+	kb_proto : KeyboardProtocol,
 	scroll_top : U32,
 	scroll_bottom : U32,
 	parser : Parser,
@@ -1124,6 +1159,7 @@ Terminal :: {
 			cursor: Cursor.origin,
 			style: Style.default,
 			modes: Modes.default,
+			kb_proto: KeyboardProtocol.default,
 			scroll_top: 0,
 			scroll_bottom: clamped_rows - 1,
 			parser: Parser.init,
@@ -1202,7 +1238,7 @@ Terminal :: {
 	}
 
 	encode_key : Terminal, { key : Str, mods : U8 } -> List(U8)
-	encode_key = |self, { key, mods }| KeyEncoder.encode_key({ key, mods, modes: self.modes })
+	encode_key = |self, { key, mods }| KeyEncoder.encode_key({ key, mods, modes: self.modes, kb_proto: self.kb_proto })
 
 	encode_paste : Terminal, List(U8) -> List(U8)
 	encode_paste = |self, bytes| KeyEncoder.encode_paste({ bytes, modes: self.modes })
@@ -1639,4 +1675,22 @@ expect {
 		and t_widened.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界日本".to_utf8()
 		and t_spaced.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界 日本".to_utf8()
 		and t_overwritten.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界X日本".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?u\u(001b)[>1u\u(001b)[?u\u(001b)[=8;2u\u(001b)[?u\u(001b)[?1049h\u(001b)[?u\u(001b)[>4u\u(001b)[?u\u(001b)[?1049l\u(001b)[?u\u(001b)[<1u\u(001b)[?u".to_utf8())
+	t0.take_replies().replies
+		== "\u(001b)[?0u\u(001b)[?1u\u(001b)[?9u\u(001b)[?0u\u(001b)[?4u\u(001b)[?9u\u(001b)[?0u".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?4m\u(001b)[>4;2m\u(001b)[?4m\u(001b)[>4;9m\u(001b)[?4m".to_utf8())
+	t1 = t0.write("\u(001b)[>1u".to_utf8())
+	t2 = t1.reset().write("\u(001b)[?u\u(001b)[?4m".to_utf8())
+	t0.take_replies().replies == "\u(001b)[>4;0m\u(001b)[>4;2m\u(001b)[>4;2m".to_utf8()
+		and t0.encode_key({ key: "i", mods: 4 }) == "\u(001b)[27;5;105~".to_utf8()
+		and t1.encode_key({ key: "i", mods: 4 }) == "\u(001b)[105;5u".to_utf8()
+		and t2.take_replies().replies == "\u(001b)[?0u\u(001b)[>4;0m".to_utf8()
 }
