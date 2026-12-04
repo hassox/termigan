@@ -67,7 +67,7 @@ Parser :: {
 	StepActions := [
 		None,
 		One(Parser.Action),
-		Two(Parser.Action, Parser.Action),
+		ReplaceThen(Parser.Action),
 	].{
 		is_eq : _
 	}
@@ -90,6 +90,9 @@ Parser :: {
 	state : Parser -> Parser.State
 	state = |self| self.state
 
+	is_ground : Parser -> Bool
+	is_ground = |self| self.state == Parser.State.Ground
+
 	step : Parser, U8 -> { parser : Parser, actions : Parser.StepActions }
 	step = |self, byte| step_byte(self, byte)
 
@@ -103,7 +106,7 @@ Parser :: {
 			$actions = match step_actions {
 				None => $actions
 				One(action) => $actions.append(action)
-				Two(first, second) => $actions.append(first).append(second)
+				ReplaceThen(second) => $actions.append(Parser.Action.Print(replacement_codepoint)).append(second)
 			}
 		}
 		{ parser: $parser, actions: $actions }
@@ -269,7 +272,7 @@ step_byte = |self, byte|
 					replayed = step_ground(byte)
 					actions = match replayed.action {
 						NoAction => Parser.StepActions.One(Parser.Action.Print(replacement_codepoint))
-						Emit(action) => Parser.StepActions.Two(Parser.Action.Print(replacement_codepoint), action)
+						Emit(action) => Parser.StepActions.ReplaceThen(action)
 					}
 					{ parser: replayed.parser, actions }
 				}
@@ -721,13 +724,13 @@ expect {
 	f = Parser.Action.Print(0xfffd)
 	lead.actions == Parser.StepActions.None
 		and ascii.actions == Parser.StepActions.One(Parser.Action.Print('A'))
-		and replay_ascii.actions == Parser.StepActions.Two(f, Parser.Action.Print('B'))
+		and replay_ascii.actions == Parser.StepActions.ReplaceThen(Parser.Action.Print('B'))
 		and replay_lead.actions == Parser.StepActions.One(f)
-		and replay_ctrl.actions == Parser.StepActions.Two(f, Parser.Action.Execute(0x0d))
+		and replay_ctrl.actions == Parser.StepActions.ReplaceThen(Parser.Action.Execute(0x0d))
 		and replay_esc.actions == Parser.StepActions.One(f)
 		and replay_esc.parser.state() == Parser.State.Escape
-		and replay_bad.actions == Parser.StepActions.Two(f, f)
-		and replay_overlong.actions == Parser.StepActions.Two(f, f)
+		and replay_bad.actions == Parser.StepActions.ReplaceThen(f)
+		and replay_overlong.actions == Parser.StepActions.ReplaceThen(f)
 }
 
 ## Folding Parser.step matches Parser.feed across mixed VT and UTF-8 sequences.
@@ -747,7 +750,7 @@ expect {
 		$out = match actions {
 			None => $out
 			One(a) => $out.append(a)
-			Two(a, b) => $out.append(a).append(b)
+			ReplaceThen(b) => $out.append(Parser.Action.Print(0xfffd)).append(b)
 		}
 	}
 	$p.state() == fed.parser.state() and $out == fed.actions

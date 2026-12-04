@@ -1,14 +1,18 @@
 import Color
 import Style
 
+grapheme_flag_bit : U32
+grapheme_flag_bit = 0x8000_0000
+
+grapheme_id_mask : U32
+grapheme_id_mask = 0x7fff_ffff
+
 Cell := {
 	cp : U32,
 	fg : Color,
 	bg : Color,
-	ul_color : Color,
 	attrs : U16,
 	width : U8,
-	grapheme_id : U32,
 }.{
 	is_eq : _
 
@@ -17,10 +21,8 @@ Cell := {
 		cp: ' ',
 		fg: Color.Default,
 		bg: Color.Default,
-		ul_color: Color.Default,
 		attrs: 0,
 		width: 1,
-		grapheme_id: 0,
 	}
 
 	blank_with_bg : Color -> Cell
@@ -28,10 +30,8 @@ Cell := {
 		cp: ' ',
 		fg: Color.Default,
 		bg,
-		ul_color: Color.Default,
 		attrs: 0,
 		width: 1,
-		grapheme_id: 0,
 	}
 
 	from_style : { cp : U32, style : Style, width : U8 } -> Cell
@@ -39,9 +39,24 @@ Cell := {
 		cp,
 		fg: style.fg,
 		bg: style.bg,
-		ul_color: style.ul_color,
 		attrs: style.attrs,
 		width,
-		grapheme_id: 0,
+	}
+
+	is_grapheme : Cell -> Bool
+	is_grapheme = |self| U32.bitwise_and(self.cp, grapheme_flag_bit) != 0
+
+	grapheme_id : Cell -> U32
+	grapheme_id = |self|
+		if U32.bitwise_and(self.cp, grapheme_flag_bit) != 0 {
+			U32.bitwise_and(self.cp, grapheme_id_mask)
+		} else {
+			0
+		}
+
+	with_grapheme_id : Cell, U32 -> Cell
+	with_grapheme_id = |self, id| {
+		..self,
+		cp: U32.bitwise_or(grapheme_flag_bit, id),
 	}
 }

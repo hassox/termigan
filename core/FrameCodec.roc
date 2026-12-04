@@ -158,10 +158,11 @@ FrameCodec :: [].{
 				var $col_idx = 0.U32
 				for cell in row.cells {
 					if $col_idx < cols {
-						encoded_cp = if cell.grapheme_id == 0 {
+						gid = cell.grapheme_id()
+						encoded_cp = if gid == 0 {
 							cell.cp
 						} else {
-							match graphemes.get(cell.grapheme_id) {
+							match graphemes.get(gid) {
 								Ok(cluster) => {
 									local_idx = $grapheme_count
 									$grapheme_count = $grapheme_count + 1
@@ -178,14 +179,24 @@ FrameCodec :: [].{
 								Err(NotFound) => cell.cp
 							}
 						}
-						if cell.width > 0 and cell.ul_color != Color.Default {
-							$ul_count = $ul_count + 1
-							$ul_buf = push_u16($ul_buf, $row_idx.to_u16_wrap())
-							$ul_buf = push_u16($ul_buf, $col_idx.to_u16_wrap())
-							$ul_buf = push_color($ul_buf, cell.ul_color)
-						}
 						$buf = push_cell_with_cp($buf, { cell, cp: encoded_cp })
 						$col_idx = $col_idx + 1
+					}
+				}
+				if !row.ul_colors.is_empty() {
+					for entry in row.ul_colors {
+						if entry.col < cols and entry.color != Color.Default {
+							has_width = match row.cells.get(entry.col.to_u64()) {
+								Ok(c) => c.width > 0
+								Err(OutOfBounds) => False
+							}
+							if has_width {
+								$ul_count = $ul_count + 1
+								$ul_buf = push_u16($ul_buf, $row_idx.to_u16_wrap())
+								$ul_buf = push_u16($ul_buf, entry.col.to_u16_wrap())
+								$ul_buf = push_color($ul_buf, entry.color)
+							}
+						}
 					}
 				}
 				while $col_idx < cols {
@@ -320,8 +331,14 @@ expect {
 
 expect {
 	attached = Graphemes.empty.attach({ id: 0, base_cp: 'e', cp: 0x0301 })
-	cell = { ..Cell.blank, cp: 'e', grapheme_id: attached.id, ul_color: Color.Rgb(1, 2, 3), attrs: 1544 }
-	row = Row.{ cells: [cell], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
+	cell = { ..Cell.blank.with_grapheme_id(attached.id), attrs: 1544 }
+	row = Row.{
+		cells: [cell],
+		ul_colors: [Row.UlColorEntry.{ col: 0, color: Color.Rgb(1, 2, 3) }],
+		wrapped: False,
+		wrap_pad: Row.WrapPad.NoPad,
+		dirty: True,
+	}
 	bytes = FrameCodec.encode_frame({
 		cols: 1,
 		rows: 1,

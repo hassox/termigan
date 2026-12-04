@@ -35,7 +35,7 @@ max_rows : U32
 max_rows = 512
 
 empty_parked_row : Row
-empty_parked_row = Row.{ cells: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False }
+empty_parked_row = Row.{ cells: [], ul_colors: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False }
 
 clamp_u32 : U32, { min : U32, max : U32 } -> U32
 clamp_u32 = |val, { min, max }| U32.min(U32.max(val, min), max)
@@ -386,7 +386,8 @@ insert_chars_in_row = |self, count| {
 						$next = set_cell_at($next, { index: last_c.to_u64(), cell: Cell.blank_with_bg(bg) })
 					}
 				}
-				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
+				next_uls = Row.shift_ul_right(row.ul_colors, { col: col_idx, count: n, cols })
+				Row.{ cells: $next, ul_colors: next_uls, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -430,7 +431,8 @@ delete_chars_in_row = |self, count| {
 					}
 					$next = $next.append(cell)
 				}
-				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
+				next_uls = Row.shift_ul_left(row.ul_colors, { col: col_idx, count: n })
+				Row.{ cells: $next, ul_colors: next_uls, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -458,15 +460,15 @@ erase_chars_in_row = |self, count| {
 		self,
 		{
 			row_idx,
-			update: |row| {
-				was_wrapped = row.wrapped
-				next_pad = if (end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
-				var $cells = row.cells
+			update: |{ cells: init_cells, ul_colors: row_uls, wrapped: was_wrapped, wrap_pad: old_pad, .. }| {
+				next_pad = if (end_col >= cols) Row.WrapPad.NoPad else old_pad
+				var $cells = init_cells
 				for c in col_idx..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: Cell.blank_with_bg(bg) })
 				}
-				Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
+				next_uls = Row.clear_ul_range(row_uls, { start_col: col_idx, end_col })
+				Row.{ cells: $cells, ul_colors: next_uls, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -505,15 +507,16 @@ erase_line = |self, mode| {
 		self,
 		{
 			row_idx,
-			update: |row| {
-				next_wrapped = if (clears_wrap) False else row.wrapped
-				next_pad = if (clears_wrap or end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
-				var $cells = row.cells
+			update: |{ cells: init_cells, ul_colors: row_uls, wrapped: was_wrapped, wrap_pad: old_pad, .. }| {
+				next_wrapped = if (clears_wrap) False else was_wrapped
+				next_pad = if (clears_wrap or end_col >= cols) Row.WrapPad.NoPad else old_pad
+				var $cells = init_cells
 				for c in start_col..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: blank })
 				}
-				Row.{ cells: $cells, wrapped: next_wrapped, wrap_pad: next_pad, dirty: True }
+				next_uls = Row.clear_ul_range(row_uls, { start_col, end_col })
+				Row.{ cells: $cells, ul_colors: next_uls, wrapped: next_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -626,12 +629,12 @@ attach_to_cell : Terminal, { row_idx : U32, col_idx : U32, cell : Cell, cp : U32
 attach_to_cell = |self, { row_idx, col_idx, cell, cp }| {
 	graphemes = self.graphemes
 	parked = { ..self, graphemes: Graphemes.empty }
-	attached = graphemes.attach({ id: cell.grapheme_id, base_cp: cell.cp, cp })
+	attached = graphemes.attach({ id: cell.grapheme_id(), base_cp: cell.cp, cp })
 	with_store = { ..parked, graphemes: attached.graphemes }
 	if attached.id == 0 {
 		with_store
 	} else {
-		next_cell = { ..cell, grapheme_id: attached.id }
+		next_cell = cell.with_grapheme_id(attached.id)
 		update_row_at(
 			with_store,
 			{
@@ -660,14 +663,19 @@ print_base_cp = |self, { cp, width: w }| {
 			self,
 			{
 				row_idx: wrap_row,
-				update: |row| {
+				update: |{ cells: init_cells, ul_colors: row_uls, .. }| {
 					next_cells = if should_blank_trailing {
-						set_cell_at(row.cells, { index: wrap_col.to_u64(), cell: Cell.blank_with_bg(bg) })
+						set_cell_at(init_cells, { index: wrap_col.to_u64(), cell: Cell.blank_with_bg(bg) })
 					} else {
-						row.cells
+						init_cells
+					}
+					next_uls = if should_blank_trailing {
+						Row.clear_ul_range(row_uls, { start_col: wrap_col, end_col: wrap_col + 1 })
+					} else {
+						row_uls
 					}
 					wrap_pad = if (should_blank_trailing) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
-					Row.{ cells: next_cells, wrapped: True, wrap_pad, dirty: True }
+					Row.{ cells: next_cells, ul_colors: next_uls, wrapped: True, wrap_pad, dirty: True }
 				},
 			},
 		)
@@ -703,10 +711,18 @@ print_base_cp = |self, { cp, width: w }| {
 		t1,
 		{
 			row_idx,
-			update: |row| {
-				was_wrapped = row.wrapped
-				next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else row.wrap_pad
-				var $cells = clear_wide_overlap(row.cells, { col_idx, bg: style.bg })
+			update: |{ cells: init_cells, ul_colors: row_uls, wrapped: was_wrapped, wrap_pad: old_pad, .. }| {
+				next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else old_pad
+				need_ul_update = style.ul_color != Color.Default or !row_uls.is_empty()
+				prev_was_cont = if need_ul_update and col_idx > 0 {
+					match init_cells.get(col_idx.to_u64()) {
+						Ok(prev) => prev.width == 0
+						Err(OutOfBounds) => False
+					}
+				} else {
+					False
+				}
+				var $cells = clear_wide_overlap(init_cells, { col_idx, bg: style.bg })
 				if eff_w == 2 and col_idx + 1 < cols {
 					$cells = clear_wide_overlap($cells, { col_idx: col_idx + 1, bg: style.bg })
 					lead = Cell.from_style({ cp, style, width: 2 })
@@ -717,7 +733,22 @@ print_base_cp = |self, { cp, width: w }| {
 					cell = Cell.from_style({ cp, style, width: 1 })
 					$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell })
 				}
-				Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
+				next_uls = if !need_ul_update {
+					row_uls
+				} else {
+					cleared_prev = if prev_was_cont {
+						Row.clear_ul_range(row_uls, { start_col: col_idx - 1, end_col: col_idx })
+					} else {
+						row_uls
+					}
+					cleared_tail = if eff_w == 2 and col_idx + 1 < cols {
+						Row.clear_ul_range(cleared_prev, { start_col: col_idx + 1, end_col: col_idx + 2 })
+					} else {
+						cleared_prev
+					}
+					Row.set_ul_color(cleared_tail, { col: col_idx, color: style.ul_color })
+				}
+				Row.{ cells: $cells, ul_colors: next_uls, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -753,22 +784,25 @@ print_cp = |self, raw_cp| {
 		Ascii => raw_cp
 	}
 	w = Codepoint.width(cp)
-	if w == 0 {
-		match prev_lead_cell(self) {
-			Ok({ row_idx, col_idx, cell }) => attach_to_cell(self, { row_idx, col_idx, cell, cp })
-			Err(NoPrevCell) => self
-		}
+	should_attach = if w == 0 {
+		True
 	} else if Codepoint.is_skin_tone_modifier(cp) {
 		match prev_lead_cell(self) {
-			Ok({ row_idx, col_idx, cell }) if cell.cp >= 0x2600 =>
-				attach_to_cell(self, { row_idx, col_idx, cell, cp })
-			Ok(_) | Err(NoPrevCell) => print_base_cp(self, { cp, width: w })
+			Ok({ cell, .. }) => self.graphemes.first_cp({ id: cell.grapheme_id(), fallback: cell.cp }) >= 0x2600
+			Err(NoPrevCell) => False
 		}
 	} else if cp > 0x20 and self.graphemes.len() > 0 {
 		match prev_lead_cell(self) {
-			Ok({ row_idx, col_idx, cell }) if cell.grapheme_id != 0 and self.graphemes.ends_with_zwj(cell.grapheme_id) =>
-				attach_to_cell(self, { row_idx, col_idx, cell, cp })
-			Ok(_) | Err(NoPrevCell) => print_base_cp(self, { cp, width: w })
+			Ok({ cell, .. }) => cell.is_grapheme() and self.graphemes.ends_with_zwj(cell.grapheme_id())
+			Err(NoPrevCell) => False
+		}
+	} else {
+		False
+	}
+	if should_attach {
+		match prev_lead_cell(self) {
+			Ok({ row_idx, col_idx, cell }) => attach_to_cell(self, { row_idx, col_idx, cell, cp })
+			Err(NoPrevCell) => self
 		}
 	} else {
 		print_base_cp(self, { cp, width: w })
@@ -1496,13 +1530,96 @@ apply_action = |self, action|
 		OscDispatch(osc) => apply_osc(self, osc)
 	}
 
-apply_step_result : Terminal, Parser.StepActions -> Terminal
-apply_step_result = |self, actions|
-	match actions {
-		None => self
-		One(action) => apply_action(self, action)
-		Two(first, second) => apply_action(apply_action(self, first), second)
+write_ascii_run : Terminal, { bytes : List(U8), start : U64, run_len : U64 } -> Terminal
+write_ascii_run = |self, { bytes, start, run_len }| {
+	row_idx = self.cursor.row
+	start_col = self.cursor.col
+	start_col64 = start_col.to_u64()
+	run_len_u32 = run_len.to_u32_wrap()
+	end_col = start_col + run_len_u32
+	last_col = end_col - 1
+	cols = self.cols
+	style = self.style
+	base_cell = Cell.from_style({ cp: ' ', style, width: 1 })
+	written = update_row_at(
+		self,
+		{
+			row_idx,
+			update: |{ cells: init_cells, ul_colors: row_uls, wrapped: was_wrapped, wrap_pad: old_pad, .. }| {
+				next_pad = if (end_col >= cols) Row.WrapPad.NoPad else old_pad
+				prev_was_cont = if !row_uls.is_empty() and start_col > 0 {
+					match init_cells.get(start_col64) {
+						Ok(prev) => prev.width == 0
+						Err(OutOfBounds) => False
+					}
+				} else {
+					False
+				}
+				var $cells = clear_wide_overlap(init_cells, { col_idx: start_col, bg: style.bg })
+				if last_col > start_col {
+					$cells = clear_wide_overlap($cells, { col_idx: last_col, bg: style.bg })
+				}
+				var $k = 0.U64
+				while $k < run_len {
+					b = bytes.get(start + $k) ?? crash "Terminal.write_ascii_run: byte out of bounds"
+					$cells = set_cell_at($cells, { index: start_col64 + $k, cell: { ..base_cell, cp: b.to_u32() } })
+					$k = $k + 1
+				}
+				next_uls = if row_uls.is_empty() {
+					row_uls
+				} else {
+					clear_from = if (prev_was_cont) start_col - 1 else start_col
+					Row.clear_ul_range(row_uls, { start_col: clear_from, end_col })
+				}
+				Row.{ cells: $cells, ul_colors: next_uls, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
+			},
+		},
+	)
+	last_byte = bytes.get(start + run_len - 1) ?? crash "Terminal.write_ascii_run: last byte out of bounds"
+	next_cursor = if end_col < cols {
+		Cursor.{ row: row_idx, col: end_col, pending_wrap: False }
+	} else {
+		Cursor.{ row: row_idx, col: cols - 1, pending_wrap: written.modes.is_auto_wrap() }
 	}
+	{ ..written, cursor: next_cursor, last_cp: last_byte.to_u32() }
+}
+
+can_ascii_fast_path : Terminal, U8 -> Bool
+can_ascii_fast_path = |self, byte|
+	byte >= 0x20
+		and byte < 0x7f
+		and !self.cursor.pending_wrap
+		and self.modes.edit_mode == Modes.EditMode.Replace
+		and (
+			match self.modes.active_charset_kind() {
+				Ascii => True
+				DecLineDrawing => False
+			}
+		)
+		and self.active_link_id == 0
+		and self.hyperlinks.normal_span_count() == 0
+		and self.hyperlinks.alt_span_count() == 0
+		and self.style.ul_color == Color.Default
+		and (
+			self.graphemes.len() == 0
+				or byte == 0x20
+				or match prev_lead_cell(self) {
+					Ok({ cell, .. }) => !(cell.is_grapheme() and self.graphemes.ends_with_zwj(cell.grapheme_id()))
+					Err(NoPrevCell) => True
+				}
+		)
+
+apply_step_result : Terminal, Parser.StepActions -> Terminal
+apply_step_result = |self, actions| {
+	t0 = match actions {
+		ReplaceThen(_) => print_cp(self, 0xfffd)
+		None | One(_) => self
+	}
+	match actions {
+		None => t0
+		One(action) | ReplaceThen(action) => apply_action(t0, action)
+	}
+}
 
 visible_rows_for_offset : Terminal, U32 -> { visible_rows : List(Row), effective_offset : U32 }
 visible_rows_for_offset = |self, requested_offset|
@@ -1668,12 +1785,32 @@ Terminal :: {
 
 	write : Terminal, List(U8) -> Terminal
 	write = |self, bytes| {
+		len = bytes.len()
 		var $parser = self.parser
 		var $term = { ..self, parser: Parser.init }
-		for byte in bytes {
-			{ parser: next_parser, actions } = Parser.step($parser, byte)
-			$parser = next_parser
-			$term = apply_step_result($term, actions)
+		var $i = 0.U64
+		while $i < len {
+			byte = bytes.get($i) ?? crash "Terminal.write: byte out of bounds"
+			if $parser.is_ground() and can_ascii_fast_path($term, byte) {
+				avail = ($term.cols - $term.cursor.col).to_u64()
+				max_end = U64.min(len, $i + avail)
+				var $end = $i + 1
+				while $end < max_end {
+					nb = bytes.get($end) ?? crash "Terminal.write: lookahead out of bounds"
+					if nb >= 0x20 and nb < 0x7f {
+						$end = $end + 1
+					} else {
+						break
+					}
+				}
+				$term = write_ascii_run($term, { bytes, start: $i, run_len: $end - $i })
+				$i = $end
+			} else {
+				{ parser: next_parser, actions } = Parser.step($parser, byte)
+				$parser = next_parser
+				$term = apply_step_result($term, actions)
+				$i = $i + 1
+			}
 		}
 		{ ..$term, parser: $parser }
 	}
@@ -1839,7 +1976,7 @@ Terminal :: {
 						var $trimmed = col_start
 						for scan in col_start..=eff_end {
 							cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
-							if cell.cp != ' ' or cell.width == 0 or cell.grapheme_id != 0 {
+							if cell.cp != ' ' or cell.width == 0 {
 								$trimmed = scan + 1
 							}
 						}
@@ -1847,10 +1984,11 @@ Terminal :: {
 							for c in col_start..<$trimmed {
 								cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
 								if cell.width > 0 {
-									$out = if cell.grapheme_id == 0 {
+									gid = cell.grapheme_id()
+									$out = if gid == 0 {
 										Codepoint.append_utf8($out, cell.cp)
 									} else {
-										self.graphemes.append_utf8({ buf: $out, id: cell.grapheme_id, fallback_cp: cell.cp })
+										self.graphemes.append_utf8({ buf: $out, id: gid, fallback_cp: cell.cp })
 									}
 								}
 							}
@@ -1859,10 +1997,11 @@ Terminal :: {
 						for c in col_start..=eff_end {
 							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
 							if cell.width > 0 {
-								$out = if cell.grapheme_id == 0 {
+								gid = cell.grapheme_id()
+								$out = if gid == 0 {
 									Codepoint.append_utf8($out, cell.cp)
 								} else {
-									self.graphemes.append_utf8({ buf: $out, id: cell.grapheme_id, fallback_cp: cell.cp })
+									self.graphemes.append_utf8({ buf: $out, id: gid, fallback_cp: cell.cp })
 								}
 							}
 						}
@@ -2218,11 +2357,11 @@ expect {
 	c0 = t.cell_at({ row: 0, col: 0 })?
 	c1 = t.cell_at({ row: 0, col: 1 })?
 	c2 = t.cell_at({ row: 0, col: 2 })?
-	c0.grapheme_id != 0
+	c0.is_grapheme()
 		and c1.width == 2
-		and c1.grapheme_id != 0
+		and c1.is_grapheme()
 		and c2.width == 0
-		and c2.grapheme_id == 0
+		and !c2.is_grapheme()
 		and t.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "e\u(0301)\u(1f468)\u(200d)\u(1f4bb)\u(1f44b)\u(1f3fd) \u(0301)".to_utf8()
 		and t_reflow.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "e\u(0301)\u(1f468)\u(200d)\u(1f4bb)\u(1f44b)\u(1f3fd) \u(0301)".to_utf8()
 }
@@ -2309,4 +2448,34 @@ expect {
 		and taken.bytes == retained
 		and again.bytes == [0, 0, 0, 0]
 		and t_alt.take_prompt_marks().bytes == [0, 0, 0, 0]
+}
+
+## Bulk ASCII fast path clears wide overlaps, sparse ul_color, updates last_cp for REP, and preserves ZWJ attachment.
+expect {
+	t_wide = Terminal.init({ cols: 10, rows: 2, scrollback_cap: 4 })
+		.write("中AB界!".to_utf8())
+		.write("\u(001b)[1;2Hxyzw".to_utf8())
+	c0 = t_wide.cell_at({ row: 0, col: 0 })?
+	c1 = t_wide.cell_at({ row: 0, col: 1 })?
+	c4 = t_wide.cell_at({ row: 0, col: 4 })?
+	c5 = t_wide.cell_at({ row: 0, col: 5 })?
+	t_rep = Terminal.init({ cols: 10, rows: 2, scrollback_cap: 4 })
+		.write("abc\u(001b)[2b".to_utf8())
+	t_ul = Terminal.init({ cols: 6, rows: 2, scrollback_cap: 4 })
+		.write("\u(001b)[4;58:2::9:8:7mABCD\u(001b)[0m\rxy".to_utf8())
+	ul_frame = t_ul.render({ scroll_offset: 0, mode: FrameCodec.RenderMode.FullFrame }).frame
+	t_skin = Terminal.init({ cols: 6, rows: 2, scrollback_cap: 4 })
+		.write("e\u(0301)\u(1f3fd)".to_utf8())
+	t_zwj = Terminal.init({ cols: 6, rows: 2, scrollback_cap: 4 })
+		.write("\u(1f468)\u(200d)ABC".to_utf8())
+	c0.cp == ' '
+		and c1.cp == 'x'
+		and c4.cp == 'w'
+		and c5.cp == ' '
+		and t_rep.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "abccc".to_utf8()
+		and ul_frame.get(31) == Ok(4)
+		and ul_frame.len() == 266
+		and t_skin.cursor().col == 3
+		and t_zwj.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 5 }) == "\u(1f468)\u(200d)ABC".to_utf8()
+		and t_zwj.cursor().col == 4
 }

@@ -44,6 +44,17 @@ Graphemes :: {
 				}
 		}
 
+	first_cp : Graphemes, { id : U32, fallback : U32 } -> U32
+	first_cp = |self, { id, fallback }|
+		if id == 0 {
+			fallback
+		} else {
+			match self.get(id) {
+				Err(NotFound) => fallback
+				Ok(cluster) => cluster.get(0) ?? fallback
+			}
+		}
+
 	attach : Graphemes, { id : U32, base_cp : U32, cp : U32 } -> { graphemes : Graphemes, id : U32 }
 	attach = |self, { id, base_cp, cp }| {
 		entries = self.entries

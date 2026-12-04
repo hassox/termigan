@@ -92,7 +92,7 @@ trimmed_len = |row, cols| {
 	var $end = 0.U32
 	for c in 0..<row_cols {
 		cell = row.cells.get(c.to_u64()) ?? crash "Search.trimmed_len: index out of bounds"
-		if cell.cp != ' ' or cell.width == 0 or cell.grapheme_id != 0 {
+		if cell.cp != ' ' or cell.width == 0 {
 			$end = c + 1
 		}
 	}
@@ -212,11 +212,12 @@ Search :: [].{
 							if cell.width > 0 {
 								end_col = if (cell.width == 2 and c + 1 < cols) c + 1 else c
 								pos = Pos.{ row: mono_row, col: c, end_col }
-								if cell.grapheme_id == 0 {
+								gid = cell.grapheme_id()
+								if gid == 0 {
 									$line_cps = $line_cps.append(fold_cp(cell.cp, case_sensitive))
 									$line_pos = $line_pos.append(pos)
 								} else {
-									match graphemes.get(cell.grapheme_id) {
+									match graphemes.get(gid) {
 										Err(NotFound) => {
 											$line_cps = $line_cps.append(fold_cp(cell.cp, case_sensitive))
 											$line_pos = $line_pos.append(pos)
