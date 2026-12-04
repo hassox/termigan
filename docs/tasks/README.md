@@ -59,11 +59,11 @@ When implementing any task that crosses a gateway, follow the strict sequence in
 | [T23](T23-classic-vt-and-extended-sgr.md) | P2 | done | 2 | core, web | G2 | `T05`, `T13` | Add custom tab stops, `DECSTR`, reverse video, and extended SGR underlines |
 | [T24](T24-runtime-theme-and-font-api.md) | P2 | done | 1 | web | G4 | `T07` | Add runtime `setTheme`, `setFontSize`, `setMinFontSize`, `setFontFamily`, and `boldIsBright` |
 | [T25](T25-scroll-buffer-selection-apis.md) | P2 | done | 3 | web | G4, G5 | `T14` | Add scroll, buffer, paste, and selection host APIs |
-| [T26](T26-scrollback-search-highlights.md) | P2 | todo | 4 | core, platform, web | G2, G4 | `T12`, `T13`, `T25` | Add pure-Roc scrollback search and canvas match highlights |
+| [T26](T26-scrollback-search-highlights.md) | P2 | done | 4 | core, platform, web | G2, G4 | `T12`, `T13`, `T25` | Add pure-Roc scrollback search and canvas match highlights |
 | [T27](T27-geometric-box-drawing-and-cursor.md) | P2 | done | 2 | web | — | `T13` | Draw geometric box-drawing and block glyphs and fix wide, styled, and blinking cursor |
-| [T28](T28-touch-and-drag-autoscroll.md) | P3 | todo | 4 | web | G4, G5 | `T14`, `T25` | Add touch scrolling, tap-to-focus, and selection drag-edge auto-scroll |
+| [T28](T28-touch-and-drag-autoscroll.md) | P3 | done | 4 | web | G4, G5 | `T14`, `T25` | Add touch scrolling, tap-to-focus, and selection drag-edge auto-scroll |
 | [T29](T29-custom-element-attributes.md) | P3 | done | 2 | web | — | `T03`, `T24` | Expand `<termigan-viewer>` attributes with `observedAttributes` |
-| [T30](T30-accessibility-live-region.md) | P3 | todo | 4 | web | — | `T25` | Add opt-in accessibility live output region |
+| [T30](T30-accessibility-live-region.md) | P3 | done | 4 | web | — | `T25` | Add opt-in accessibility live output region |
 | [T31](T31-fix-npm-readme-screenshot.md) | P1 | done | 0 | packaging, docs | — | — | Fix broken README screenshot image on npm |
 | [T32](T32-ci-types-ssr-bundler-fuzz.md) | P1 | done | 1 | ci, tests | — | `T02`, `T03` | Add CI `tsc` check, SSR and bundler smoke tests, and WASM fuzzer |
 | [T33](T33-cross-browser-ci-matrix.md) | P2 | done | 2 | ci, tests | — | `T32` | Add Firefox and WebKit browser CI checks |
@@ -75,8 +75,8 @@ When implementing any task that crosses a gateway, follow the strict sequence in
 - **Wave 0 (complete — 13/13 merged in PR #1):** `T01`, `T02`, `T03`, `T04`, `T05`, `T06`, `T07`, `T08`, `T09`, `T10`, `T18`, `T31`, `T34`
 - **Wave 1 (complete — 9/9 merged in PR #2):** `T11`, `T12`, `T13`, `T15`, `T17`, `T19`, `T20`, `T24`, `T32`
 - **Wave 2 (complete — 9/9 merged in PR #3):** `T14`, `T16`, `T21`, `T22`, `T23`, `T27`, `T29`, `T33`, `T35`
-- **Wave 3 (complete — 1/1 done on `wave-3`):** `T25`
-- **Wave 4 (ready next — 3 tasks):** `T26`, `T28`, `T30`
+- **Wave 3 (complete — 1/1 merged in PR #4):** `T25`
+- **Wave 4 (complete — 3/3 done on `wave-4`; all 35/35 tasks complete):** `T26`, `T28`, `T30`
 
 ## Conflict-free parallel tracks for Wave 0
 

@@ -187,6 +187,8 @@ const THEME_STRING_KEYS = [
     "cursor",
     "cursorAccent",
     "selection",
+    "searchMatch",
+    "searchMatchActive",
     "scrollbarTrack",
     "scrollbarThumb",
 ];
@@ -197,6 +199,8 @@ export const DEFAULT_THEME = {
     cursor: "#58a6ff",
     cursorAccent: "#0f1117",
     selection: "rgba(88, 166, 255, 0.32)",
+    searchMatch: "rgba(210, 153, 34, 0.35)",
+    searchMatchActive: "rgba(210, 153, 34, 0.72)",
     scrollbarTrack: "rgba(255, 255, 255, 0.06)",
     scrollbarThumb: "rgba(255, 255, 255, 0.28)",
     palette: [
@@ -289,6 +293,8 @@ export class CanvasRenderer {
         this._lastCursor = null;
         this._focused = false;
         this._selection = null;
+        this._searchHighlights = [];
+        this._activeSearchIndex = -1;
         this._padX = 6;
         this._padY = 6;
         this._scrollbarWidth = 8;
@@ -513,6 +519,11 @@ export class CanvasRenderer {
 
     setHoveredLink(link) {
         this._hoveredLink = link || null;
+    }
+
+    setSearchHighlights(matches, activeIndex = -1) {
+        this._searchHighlights = Array.isArray(matches) ? matches : [];
+        this._activeSearchIndex = Number.isInteger(activeIndex) ? activeIndex : -1;
     }
 
     resizeCanvas(cols, rows, dpr = window.devicePixelRatio || 1) {
@@ -982,6 +993,27 @@ export class CanvasRenderer {
             }
         }
         flushBg();
+
+        if (this._searchHighlights.length > 0) {
+            const monoRow = meta.altScreen
+                ? rowIndex
+                : (meta.evictedTotal !== undefined ? meta.evictedTotal : (meta.evictedCount || 0)) + absRow;
+            for (let i = 0; i < this._searchHighlights.length; i++) {
+                const m = this._searchHighlights[i];
+                if (monoRow < m.startRow || monoRow > m.endRow) {
+                    continue;
+                }
+                const hs = monoRow === m.startRow ? Math.max(0, m.startCol) : 0;
+                const he = monoRow === m.endRow ? Math.min(cols - 1, m.endCol) : cols - 1;
+                if (hs > he) {
+                    continue;
+                }
+                setFill(i === this._activeSearchIndex ? this._theme.searchMatchActive : this._theme.searchMatch);
+                const hx = padX + hs * cw;
+                const hw = Math.min(rowRight - hx, Math.ceil((he - hs + 1) * cw));
+                ctx.fillRect(hx, y, hw, ch);
+            }
+        }
 
         if (selBounds && (selRunStart >= 0 || selRanges)) {
             setFill(this._theme.selection);

@@ -2,7 +2,7 @@
 id: T30
 title: Add opt-in accessibility live output region
 priority: P3
-status: todo
+status: done
 area: [web]
 gateways: []
 depends_on: [T25]
@@ -27,8 +27,8 @@ Canvas rendering is opaque to screen readers. Only `aria-label="Terminal input"`
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] Failing tests written first
-- [ ] Implementation complete
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave4-search-touch-a11y.md`)
+- [x] Failing tests written first (`tests/wave4-touch-a11y.test.mjs`)
+- [x] Implementation complete (`web/termigan.js`)
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated

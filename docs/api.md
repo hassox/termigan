@@ -30,6 +30,7 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 | `fontFamily` | `string` | `"'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"` | CSS font family string used to measure cells and paint text. |
 | `theme` | `object` | `DEFAULT_THEME` | Partial or full color override object merged onto `DEFAULT_THEME`. |
 | `boldIsBright` | `boolean` | `true` | Maps bold foreground ANSI palette indices `0..7` to bright indices `8..15` when `true`. |
+| `screenReaderMode` | `boolean` | `false` | Opt-in visually hidden `role="region"` / `aria-live="polite"` output region that announces batched dirty-row lines (zero DOM or timer overhead when `false`). |
 | `isMac` | `boolean` | Auto-detected | Controls macOS copy and paste shortcut routes. When omitted, checks `navigator.userAgentData.platform` or `navigator.platform` against `/mac\|iphone\|ipad\|ipod/i`. |
 | `shouldHandleKey` | `function` | `undefined` | Initial key interceptor callback taking a `KeyboardEvent`. Installed when `typeof options.shouldHandleKey === "function"`. |
 
@@ -44,6 +45,8 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 | `cursor` | `string` | `"#58a6ff"` |
 | `cursorAccent` | `string` | `"#0f1117"` |
 | `selection` | `string` | `"rgba(88, 166, 255, 0.32)"` |
+| `searchMatch` | `string` | `"rgba(210, 153, 34, 0.35)"` |
+| `searchMatchActive` | `string` | `"rgba(210, 153, 34, 0.72)"` |
 | `scrollbarTrack` | `string` | `"rgba(255, 255, 255, 0.06)"` |
 | `scrollbarThumb` | `string` | `"rgba(255, 255, 255, 0.28)"` |
 | `palette` | `string[]` | 16 ANSI colors from index `0` to `15`: `["#1f242c", "#f85149", "#3fb950", "#d29922", "#58a6ff", "#bc8cff", "#39c5cf", "#b1bac4", "#6e7681", "#ff7b72", "#56d364", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc"]` |
@@ -65,13 +68,13 @@ Writes VT output into the WebAssembly engine and drains any replies queued by de
 
 ### reset()
 
-Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `scrollbackCap`. Clears any active selection, hovered OSC 8 hyperlink, retained OSC 133 prompt marks, and queued OSC 52 clipboard writes, sets `scrollbackLen` and `scrollOffset` to `0`, and schedules a full frame render.
+Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `scrollbackCap`. Clears any active selection, search highlights, hovered OSC 8 hyperlink, screen-reader announcement buffer, retained OSC 133 prompt marks, and queued OSC 52 clipboard writes, sets `scrollbackLen` and `scrollOffset` to `0`, emits `onScroll` / `onSelectionChange` if changed, and schedules a full frame render.
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
 ### dispose()
 
-Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, stops any active cursor blink timer, disconnects `ResizeObserver`, removes DOM, `window` (`mousemove`, `mouseup`, `resize`, `keydown`, `keyup`, `blur`), `document.fonts` (`"loadingdone"`), `matchMedia` DPR, `contextmenu`, and `mouseleave` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
+Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, stops any active cursor blink, drag auto-scroll, and screen-reader batch timers, disconnects `ResizeObserver`, removes DOM (including touch listeners and any screen-reader live region), `window` (`mousemove`, `mouseup`, `resize`, `keydown`, `keyup`, `blur`), `document.fonts` (`"loadingdone"`), `matchMedia` DPR, `contextmenu`, and `mouseleave` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
 
 - **Returns.** `undefined`.
 
@@ -175,6 +178,12 @@ Toggles whether bold foreground ANSI indices `0..7` render using bright palette 
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
+### setScreenReaderMode(enabled)
+
+Mounts or removes the visually hidden `div.termigan-sr-live` (`role="region"`, `aria-live="polite"`, `aria-atomic="false"`) accessibility output node at runtime. Dirty visible lines whose trimmed text changed are queued (capped at `64` lines) and flushed every `100 ms` (capped at `4,096` characters). Disabling cancels pending timers and removes the DOM node immediately.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
 ### focus()
 
 Focuses the hidden `<textarea>` with `{ preventScroll: true }`.
@@ -246,7 +255,27 @@ Selects the full active buffer (`row 0, col 0` through the bottom-right visible 
 
 ### clearSelection()
 
-Clears any active mouse or programmatic selection, repaints cached rows, and triggers `onSelectionChange(false)` when a selection was active.
+Clears any active mouse or programmatic selection, stops any active drag-edge auto-scroll timer, repaints cached rows, and triggers `onSelectionChange(false)` when a selection was active.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### findText(query, options)
+
+Runs bounded pure-Roc substring search across the active buffer (scrollback plus grid on the normal screen; grid only on the alternate screen), joining soft-wrapped logical lines, excluding trailing synthetic wide-character wrap padding, and preserving grapheme clusters. Queries are capped at `256` UTF-8 bytes.
+
+- **Parameters.** `query` is a non-empty UTF-8 `string`. `options` accepts `{ caseSensitive?: boolean, maxMatches?: number }` (defaults: `caseSensitive = false` folding ASCII and Latin-1 uppercase letters, `maxMatches = 1000`, capped at `4096`).
+- **Returns.** `TermiganSearchMatch[]` (`{ startRow, startCol, endRow, endCol }` with inclusive `endCol` covering both cells of wide glyphs). On the normal screen, `startRow` and `endRow` are monotonic row indices (`evictedTotal + absRow`) that remain stable across scrollback eviction. Returns `[]` after `dispose()`, on empty/oversized queries, or when `maxMatches <= 0`.
+
+### setSearchHighlights(matches, activeIndex)
+
+Renders canvas highlight overlays (underneath active selection) for the given monotonic match ranges (capped at `4096`), painting `matches[activeIndex]` with `theme.searchMatchActive` and other matches with `theme.searchMatch`.
+
+- **Parameters.** `matches` is an array of `{ startRow, startCol, endRow, endCol }`. `activeIndex` defaults to `-1` (no active match).
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### clearSearchHighlights()
+
+Clears all canvas search highlight overlays and repaints cached rows.
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 

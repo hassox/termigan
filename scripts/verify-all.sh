@@ -21,6 +21,7 @@ node tests/wave1-scrollback.test.mjs
 node tests/wave1-kitty-keys.test.mjs
 node tests/wave2-unicode-vt.test.mjs
 node tests/wave2-osc.test.mjs
+node tests/wave4-search.test.mjs
 node tests/fuzz-wasm.test.mjs
 node tests/layer3-viewport.test.mjs
 node tests/layer4-input.test.mjs
@@ -32,6 +33,7 @@ node tests/wave2-selection-element.test.mjs
 node tests/wave2-box-cursor.test.mjs
 node tests/wave2-web-integration.test.mjs
 node tests/wave3-host-apis.test.mjs
+node tests/wave4-touch-a11y.test.mjs
 node tests/browser-layer1.mjs
 node tests/browser-layer3.mjs
 node tests/browser-layer4.mjs
