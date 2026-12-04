@@ -13,9 +13,11 @@ import {
     type TermiganPtyMessage,
     type TermiganPtySocket,
     type TermiganPtySocketOptions,
+    type TermiganScrollState,
     type TermiganSize,
     type TermiganSizeMode,
     type TermiganState,
+    type TermiganTextRange,
     type TermiganTheme,
     type TermiganUnsubscribe,
     type TermiganViewer,
@@ -241,6 +243,28 @@ export async function verifyPublicTypes(
     unsubMark();
     const marks: TermiganPromptMark[] = viewer.getPromptMarks();
     void marks;
+    const unsubScroll: TermiganUnsubscribe = viewer.onScroll((s: TermiganScrollState) => {
+        void s.scrollOffset;
+        void s.scrollbackLen;
+    });
+    unsubScroll();
+    const unsubSel: TermiganUnsubscribe = viewer.onSelectionChange((hasSel: boolean) => {
+        void hasSel;
+    });
+    unsubSel();
+    viewer.scrollLines(-2);
+    viewer.scrollPages(1);
+    viewer.scrollToTop();
+    viewer.scrollToOffset(0);
+    viewer.refit();
+    viewer.paste("hello");
+    const range: TermiganTextRange = { startRow: 0, startCol: 0, endRow: 0, endCol: 4 };
+    const bufText: string = viewer.getBufferText();
+    const sliceText: string = viewer.getText(range);
+    void bufText;
+    void sliceText;
+    viewer.selectAll();
+    viewer.clearSelection();
     const observedAttrs = TermiganViewerElement.observedAttributes;
     void observedAttrs;
     viewer.setTheme({ background: "#111111", foreground: "#eeeeee" });

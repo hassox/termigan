@@ -83,6 +83,17 @@ function shiftSelectionForEviction(sel, evictedDelta, normalize) {
     };
 }
 
+function clampNonNegU32(value) {
+    if (value === null || value === "" || typeof value === "boolean") {
+        return 0;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) {
+        return 0;
+    }
+    return Math.min(0xffffffff, Math.trunc(num));
+}
+
 function parseScrollbackCapAttr(raw) {
     if (raw === null || raw.trim() === "") {
         return undefined;
@@ -199,6 +210,8 @@ export async function createTermiganViewer(container, options = {}) {
         linkClick: new Set(),
         clipboardWrite: new Set(),
         commandMark: new Set(),
+        scroll: new Set(),
+        selection: new Set(),
     };
 
     let rafId = 0;
@@ -226,11 +239,59 @@ export async function createTermiganViewer(container, options = {}) {
     let selecting = false;
     let selection = null;
     let lastCopiedText = "";
+    let lastEmittedScrollOffset = 0;
+    let lastEmittedScrollbackLen = 0;
+    let lastEmittedSelectionKey = "";
 
     function emit(kind, ...args) {
         for (const fn of listeners[kind]) {
             fn(...args);
         }
+    }
+
+    function isAltScreen() {
+        return Boolean(lastFrame && lastFrame.altScreen);
+    }
+
+    function emitScrollIfChanged() {
+        const scrollOffset = viewport.scrollOffset;
+        const scrollbackLen = viewport.scrollbackLen;
+        if (scrollOffset === lastEmittedScrollOffset && scrollbackLen === lastEmittedScrollbackLen) {
+            return;
+        }
+        lastEmittedScrollOffset = scrollOffset;
+        lastEmittedScrollbackLen = scrollbackLen;
+        emit("scroll", { scrollOffset, scrollbackLen });
+    }
+
+    function scrollToBottomForInput() {
+        if (viewport.scrollOffset > 0 && viewport.scrollToBottom()) {
+            emitScrollIfChanged();
+            scheduleRender(true);
+        }
+    }
+
+    function selectionKey() {
+        if (!hasActiveSelection()) {
+            return "";
+        }
+        let sRow = selection.startAbsRow;
+        let sCol = selection.startCol;
+        let eRow = selection.endAbsRow;
+        let eCol = selection.endCol;
+        if (sRow > eRow || (sRow === eRow && sCol > eCol)) {
+            [sRow, sCol, eRow, eCol] = [eRow, eCol, sRow, sCol];
+        }
+        return `${sRow}:${sCol}:${eRow}:${eCol}`;
+    }
+
+    function emitSelectionIfChanged() {
+        const key = selectionKey();
+        if (key === lastEmittedSelectionKey) {
+            return;
+        }
+        lastEmittedSelectionKey = key;
+        emit("selection", key.length > 0);
     }
 
     function absRowFromVisible(visRow) {
@@ -371,11 +432,13 @@ export async function createTermiganViewer(container, options = {}) {
     function clearSelection() {
         selecting = false;
         if (!selection) {
+            emitSelectionIfChanged();
             return;
         }
         selection = null;
         renderer.setSelection(null);
         repaintCached();
+        emitSelectionIfChanged();
     }
 
     function reconcileSelectionWithFrame(frame, prevAltScreen, prevScrollbackLen) {
@@ -452,10 +515,7 @@ export async function createTermiganViewer(container, options = {}) {
                     return;
                 }
                 clearSelection();
-                if (viewport.scrollOffset > 0) {
-                    viewport.scrollToBottom();
-                    scheduleRender(true);
-                }
+                scrollToBottomForInput();
                 const bytes = engine.encodePaste(text);
                 if (bytes.byteLength > 0) {
                     emit("input", bytes);
@@ -585,6 +645,10 @@ export async function createTermiganViewer(container, options = {}) {
             lastFrame = viewport.scrollOffset !== probeFrame.scrollOffset
                 ? { ...probeFrame, scrollOffset: viewport.scrollOffset }
                 : probeFrame;
+            emitScrollIfChanged();
+            if (selectionChanged) {
+                emitSelectionIfChanged();
+            }
             emitFrameEvents(probeFrame);
             return;
         }
@@ -614,6 +678,10 @@ export async function createTermiganViewer(container, options = {}) {
         renderer.renderFrame(frame, needFull || frame.scrollOffset > 0 || selectionChanged);
         positionTextareaAtCursor(frame);
         forceFull = false;
+        emitScrollIfChanged();
+        if (selectionChanged) {
+            emitSelectionIfChanged();
+        }
         emitFrameEvents(frame);
     }
 
@@ -678,10 +746,7 @@ export async function createTermiganViewer(container, options = {}) {
             if (bytes.byteLength > 0) {
                 event.preventDefault();
                 clearSelection();
-                if (viewport.scrollOffset > 0) {
-                    viewport.scrollToBottom();
-                    scheduleRender(true);
-                }
+                scrollToBottomForInput();
                 emit("input", bytes);
             }
         }
@@ -700,10 +765,7 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         clearSelection();
-        if (viewport.scrollOffset > 0) {
-            viewport.scrollToBottom();
-            scheduleRender(true);
-        }
+        scrollToBottomForInput();
         emit("input", textEncoder.encode(text));
     }
 
@@ -724,10 +786,7 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         clearSelection();
-        if (viewport.scrollOffset > 0) {
-            viewport.scrollToBottom();
-            scheduleRender(true);
-        }
+        scrollToBottomForInput();
         emit("input", textEncoder.encode(committed));
     }
 
@@ -742,10 +801,7 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         clearSelection();
-        if (viewport.scrollOffset > 0) {
-            viewport.scrollToBottom();
-            scheduleRender(true);
-        }
+        scrollToBottomForInput();
         const bytes = engine.encodePaste(text);
         if (bytes.byteLength > 0) {
             emit("input", bytes);
@@ -782,6 +838,7 @@ export async function createTermiganViewer(container, options = {}) {
         const outcome = viewport.handleWheel(rawLines, altScreen, mouseActive, Boolean(event.shiftKey));
         if (outcome.handledAsNormalScroll) {
             if (outcome.changed) {
+                emitScrollIfChanged();
                 scheduleRender(true);
             }
         } else if (outcome.forwardWheelLines !== 0) {
@@ -857,6 +914,7 @@ export async function createTermiganViewer(container, options = {}) {
         };
         renderer.setSelection(selection);
         repaintCached();
+        emitSelectionIfChanged();
     }
 
     function selectLogicalLineAt(visRow) {
@@ -885,6 +943,7 @@ export async function createTermiganViewer(container, options = {}) {
         };
         renderer.setSelection(selection);
         repaintCached();
+        emitSelectionIfChanged();
     }
 
     function mouseEventMods(event) {
@@ -934,6 +993,7 @@ export async function createTermiganViewer(container, options = {}) {
             clearHoveredLink();
             const offset = renderer.clientYToScrollOffset(event.clientY);
             if (viewport.setScrollOffset(offset)) {
+                emitScrollIfChanged();
                 scheduleRender(true);
             }
             return;
@@ -980,6 +1040,7 @@ export async function createTermiganViewer(container, options = {}) {
         };
         renderer.setSelection(null);
         repaintCached();
+        emitSelectionIfChanged();
     }
 
     function onWindowMouseMove(event) {
@@ -989,6 +1050,7 @@ export async function createTermiganViewer(container, options = {}) {
         if (draggingScrollbar) {
             const offset = renderer.clientYToScrollOffset(event.clientY);
             if (viewport.setScrollOffset(offset)) {
+                emitScrollIfChanged();
                 scheduleRender(true);
             }
             return;
@@ -1008,6 +1070,7 @@ export async function createTermiganViewer(container, options = {}) {
                 selection.dragged = true;
                 renderer.setSelection(selection);
                 repaintCached();
+                emitSelectionIfChanged();
             }
             return;
         }
@@ -1265,15 +1328,62 @@ export async function createTermiganViewer(container, options = {}) {
             clearSelection();
             viewport.onScrollbackUpdated(0, false);
             viewport.scrollToBottom();
+            emitScrollIfChanged();
             scheduleRender(true);
+        },
+        scrollLines(delta) {
+            if (disposed || isAltScreen()) {
+                return;
+            }
+            if (viewport.scrollLines(delta)) {
+                emitScrollIfChanged();
+                scheduleRender(true);
+            }
+        },
+        scrollPages(delta) {
+            if (disposed || isAltScreen()) {
+                return;
+            }
+            if (viewport.scrollPages(delta, currentRows)) {
+                emitScrollIfChanged();
+                scheduleRender(true);
+            }
+        },
+        scrollToTop() {
+            if (disposed || isAltScreen()) {
+                return;
+            }
+            if (viewport.scrollToTop()) {
+                emitScrollIfChanged();
+                scheduleRender(true);
+            }
+        },
+        scrollToOffset(offset) {
+            if (disposed || isAltScreen()) {
+                return;
+            }
+            if (viewport.scrollToOffset(offset)) {
+                emitScrollIfChanged();
+                scheduleRender(true);
+            }
         },
         scrollToBottom() {
             if (disposed) {
                 return;
             }
             if (viewport.scrollToBottom()) {
+                emitScrollIfChanged();
                 scheduleRender(true);
             }
+        },
+        refit() {
+            if (disposed) {
+                return;
+            }
+            if (renderer.refreshBaseMetrics()) {
+                forceFull = true;
+            }
+            syncLayout();
         },
         setRemoteSize(cols, rows) {
             if (disposed) {
@@ -1366,6 +1476,17 @@ export async function createTermiganViewer(container, options = {}) {
                 emit("input", bytes);
             }
         },
+        paste(text) {
+            if (disposed || typeof text !== "string" || !text) {
+                return;
+            }
+            clearSelection();
+            scrollToBottomForInput();
+            const bytes = engine.encodePaste(text);
+            if (bytes.byteLength > 0) {
+                emit("input", bytes);
+            }
+        },
         proposeFitSize() {
             const box = measureBox();
             if (!box) {
@@ -1423,11 +1544,59 @@ export async function createTermiganViewer(container, options = {}) {
             listeners.commandMark.add(fn);
             return () => listeners.commandMark.delete(fn);
         },
+        onScroll(fn) {
+            listeners.scroll.add(fn);
+            return () => listeners.scroll.delete(fn);
+        },
+        onSelectionChange(fn) {
+            listeners.selection.add(fn);
+            return () => listeners.selection.delete(fn);
+        },
         getPromptMarks() {
             if (disposed) {
                 return [];
             }
             return engine.getPromptMarks();
+        },
+        getBufferText() {
+            if (disposed) {
+                return "";
+            }
+            return engine.getText(0, 0, 0xffffffff, 0xffffffff);
+        },
+        getText(range) {
+            if (disposed || !range || typeof range !== "object") {
+                return "";
+            }
+            return engine.getText(
+                clampNonNegU32(range.startRow),
+                clampNonNegU32(range.startCol),
+                clampNonNegU32(range.endRow),
+                clampNonNegU32(range.endCol),
+            );
+        },
+        selectAll() {
+            if (disposed) {
+                return;
+            }
+            const totalRows = isAltScreen() ? currentRows : viewport.scrollbackLen + currentRows;
+            selecting = false;
+            selection = {
+                startAbsRow: 0,
+                startCol: 0,
+                endAbsRow: Math.max(0, totalRows - 1),
+                endCol: Math.max(0, currentCols - 1),
+                dragged: true,
+            };
+            renderer.setSelection(selection);
+            repaintCached();
+            emitSelectionIfChanged();
+        },
+        clearSelection() {
+            if (disposed) {
+                return;
+            }
+            clearSelection();
         },
         getSelectedText() {
             return getSelectedText();

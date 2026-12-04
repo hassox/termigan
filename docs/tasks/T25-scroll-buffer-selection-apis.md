@@ -2,7 +2,7 @@
 id: T25
 title: Add scroll, buffer, paste, and selection host APIs
 priority: P2
-status: todo
+status: done
 area: [web]
 gateways: [G4, G5]
 depends_on: [T14]
@@ -30,10 +30,10 @@ Hosts currently have only `scrollToBottom()` for scrolling and `getSelectedText(
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models (`ViewportDisplay.tla`, `InputRouting.tla`) pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave3-host-apis.md`)
+- [x] State chart updated in `models/` (`models/wave3-host-apis-chart.md`)
+- [x] TLA+ models (`ViewportDisplay.tla`, `InputRouting.tla`) pass `make models`
+- [x] Failing tests written first (`tests/wave3-host-apis.test.mjs`)
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated

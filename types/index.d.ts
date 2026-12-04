@@ -74,6 +74,18 @@ export interface TermiganPromptMark {
 	col: number;
 }
 
+export interface TermiganScrollState {
+	scrollOffset: number;
+	scrollbackLen: number;
+}
+
+export interface TermiganTextRange {
+	startRow: number;
+	startCol: number;
+	endRow: number;
+	endCol: number;
+}
+
 export type TermiganUnsubscribe = () => boolean;
 
 export type TermiganDetach = () => void;
@@ -107,7 +119,12 @@ export interface TermiganViewer {
 	readonly element: HTMLDivElement;
 	write(bytes: string | Uint8Array | ArrayBuffer | ArrayLike<number>): void;
 	reset(): void;
+	scrollLines(delta: number): void;
+	scrollPages(delta: number): void;
+	scrollToTop(): void;
+	scrollToOffset(offset: number): void;
 	scrollToBottom(): void;
+	refit(): void;
 	setRemoteSize(cols: number, rows: number): void;
 	setSizeMode(mode: TermiganSizeMode): void;
 	setExpanded(expanded: boolean): void;
@@ -118,6 +135,7 @@ export interface TermiganViewer {
 	setBoldIsBright(enabled: boolean): void;
 	setKeyInterceptor(fn: ((event: KeyboardEvent) => TermiganKeyDecision) | null): void;
 	sendKey(keySpec: TermiganKeySpec): void;
+	paste(text: string): void;
 	proposeFitSize(): TermiganSize;
 	focus(): void;
 	blur(): void;
@@ -131,7 +149,13 @@ export interface TermiganViewer {
 	onLinkClick(fn: (detail: TermiganLinkClickEvent) => void): TermiganUnsubscribe;
 	onClipboardWrite(fn: (detail: TermiganClipboardWriteEvent) => void): TermiganUnsubscribe;
 	onCommandMark(fn: (mark: TermiganPromptMark) => void): TermiganUnsubscribe;
+	onScroll(fn: (state: TermiganScrollState) => void): TermiganUnsubscribe;
+	onSelectionChange(fn: (hasSelection: boolean) => void): TermiganUnsubscribe;
 	getPromptMarks(): TermiganPromptMark[];
+	getBufferText(): string;
+	getText(range: TermiganTextRange): string;
+	selectAll(): void;
+	clearSelection(): void;
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;

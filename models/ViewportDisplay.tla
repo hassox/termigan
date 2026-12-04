@@ -256,6 +256,25 @@ ScrollToBottom ==
     /\ scrollOffset' = 0
     /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, rowCacheValid, forceFull, scrollbackLen, onResizeCount, lastResizeMode, lastResizeSource, lastWheelScreen, lastWheelMouseActive, lastWheelShift, lastWheelChangedOffset, lastWheelForwarded, postDisposeMutation, reconnectCount>>
 
+ProgrammaticScroll ==
+    /\ ~disposed
+    /\ activeScreen = "normal"
+    /\ \E target \in {0, scrollbackLen, Clamp(scrollOffset + 1, 0, scrollbackLen), IF scrollOffset > 0 THEN scrollOffset - 1 ELSE 0} :
+        /\ scrollOffset' = target
+        /\ forceFull' = IF target /= scrollOffset THEN TRUE ELSE forceFull
+        /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, rowCacheValid, scrollbackLen, onResizeCount, lastResizeMode, lastResizeSource, lastWheelScreen, lastWheelMouseActive, lastWheelShift, lastWheelChangedOffset, lastWheelForwarded, postDisposeMutation, reconnectCount>>
+
+Refit ==
+    /\ ~disposed
+    /\ rowCacheValid' = FALSE
+    /\ forceFull' = TRUE
+    /\ IF sizeMode = "fit"
+       THEN /\ onResizeCount' = IF onResizeCount < 2 THEN onResizeCount + 1 ELSE 2
+            /\ lastResizeMode' = "fit"
+            /\ lastResizeSource' = "layout"
+       ELSE UNCHANGED <<onResizeCount, lastResizeMode, lastResizeSource>>
+    /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, scrollbackLen, scrollOffset, lastWheelScreen, lastWheelMouseActive, lastWheelShift, lastWheelChangedOffset, lastWheelForwarded, postDisposeMutation, reconnectCount>>
+
 SwitchScreen ==
     /\ ~disposed
     /\ activeScreen' = IF activeScreen = "normal" THEN "alt" ELSE "normal"
@@ -284,6 +303,8 @@ Next ==
     \/ WheelScrollUp
     \/ WheelScrollDown
     \/ ScrollToBottom
+    \/ ProgrammaticScroll
+    \/ Refit
     \/ SwitchScreen
     \/ ToggleMouseActive
 

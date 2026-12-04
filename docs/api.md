@@ -109,9 +109,39 @@ Focus on the hidden `<textarea>` stays intact across the transition. Layout and 
 - **Parameters.** `expanded` is coerced with `Boolean(expanded)`. If the value equals the current expanded state, the call returns without invoking `onExpandedChange`.
 - **Returns.** `undefined`. No-op after `dispose()`.
 
+### scrollLines(delta)
+
+Scrolls normal-screen scrollback relative to the current offset. Negative `delta` scrolls up into older scrollback (`scrollOffset` increases); positive `delta` scrolls down toward the live bottom (`scrollOffset` decreases). Truncates finite numbers via `Math.trunc` and clamps `scrollOffset` to `0..=scrollbackLen`. Emits `onScroll` and schedules a full render when `scrollOffset` changes.
+
+- **Returns.** `undefined`. No-op after `dispose()`, on non-finite or zero `delta`, or while the alternate screen is active.
+
+### scrollPages(delta)
+
+Scrolls normal-screen scrollback by `Math.trunc(delta) * currentRows` lines. Negative `delta` scrolls up; positive `delta` scrolls down.
+
+- **Returns.** `undefined`. No-op after `dispose()`, on non-finite or zero `delta`, or while the alternate screen is active.
+
+### scrollToTop()
+
+Sets `scrollOffset` to `scrollbackLen` on the normal screen, emitting `onScroll` and scheduling a full render if `scrollOffset` changed.
+
+- **Returns.** `undefined`. No-op after `dispose()` or while the alternate screen is active.
+
+### scrollToOffset(offset)
+
+Sets `scrollOffset` directly, clamping finite numeric values to `0..=scrollbackLen`. Ignores `null`, `""`, booleans, and non-finite inputs. Emits `onScroll` and schedules a full render if `scrollOffset` changed.
+
+- **Returns.** `undefined`. No-op after `dispose()` or while the alternate screen is active.
+
 ### scrollToBottom()
 
-Sets `scrollOffset` to `0` and schedules a full render if `scrollOffset` changed.
+Sets `scrollOffset` to `0`, emitting `onScroll` and scheduling a full render if `scrollOffset` changed.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### refit()
+
+Re-measures base font metrics and runs layout reconciliation against the container on demand (for example, after toggling CSS visibility). Emits `onResize` only in `"fit"` mode when grid dimensions change, and schedules a full repaint if metrics or canvas size changed.
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
@@ -187,6 +217,36 @@ Encodes `keySpec` with the terminal's current modes and emits `"input"` with the
 - **Single multibyte UTF-8 character.** Any single 2-byte, 3-byte, or 4-byte UTF-8 character when `ctrl` is `false`.
 
 Other strings, such as empty strings and unrecognized key names, encode to `Uint8Array(0)` and do not emit `"input"`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### paste(text)
+
+Programmatically encodes `text` using the terminal's current bracketed paste mode (normalizing line endings to `\r` and stripping `0x1b` and UTF-8 `[0xc2, 0x9b]` when bracketed paste is active) and emits `"input"`. Works whether or not the viewer has focus. Clears any active selection and scrolls to the bottom before emitting.
+
+- **Returns.** `undefined`. No-op after `dispose()`, for non-string inputs, or for empty strings.
+
+### getBufferText()
+
+Extracts the full live buffer text (scrollback plus active screen on the normal screen; active screen only on the alternate screen), joining soft-wrapped rows without newlines, preserving grapheme clusters, and trimming trailing spaces on unwrapped rows. Reflects writes immediately before the next animation frame.
+
+- **Returns.** `string`. Returns `""` after `dispose()`.
+
+### getText(range)
+
+Extracts text across `{ startRow, startCol, endRow, endCol }` using `0`-based absolute row indices (`0..scrollbackLen + rows - 1` on normal screen; `0..rows - 1` on alternate screen). Coordinates are truncated to non-negative integers, clamped to active buffer bounds, and normalized when reversed.
+
+- **Returns.** `string`. Returns `""` after `dispose()` or when `range` is not an object.
+
+### selectAll()
+
+Selects the full active buffer (`row 0, col 0` through the bottom-right visible cell), repaints cached rows, and triggers `onSelectionChange`.
+
+- **Returns.** `undefined`. No-op after `dispose()`.
+
+### clearSelection()
+
+Clears any active mouse or programmatic selection, repaints cached rows, and triggers `onSelectionChange(false)` when a selection was active.
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
@@ -294,6 +354,18 @@ Registers `fn({ selection, text })` to run synchronously inside `write(bytes)` f
 ### onCommandMark(fn)
 
 Registers `fn({ kind, exitCode, row, col })` to run synchronously inside `write(bytes)` when a normal-screen `OSC 133 ; A | B | C | D` shell integration marker arrives. `exitCode` is a signed 32-bit integer on `D` when a strict decimal exit code is supplied, or `null` otherwise.
+
+- **Returns.** Unsubscribe function.
+
+### onScroll(fn)
+
+Registers `fn({ scrollOffset, scrollbackLen })` to run whenever `scrollOffset` or `scrollbackLen` changes from the previous emitted snapshot (covering programmatic scroll methods, wheel scroll, scrollbar drag, input auto-scroll, `reset()`, and frame-flush scrollback updates).
+
+- **Returns.** Unsubscribe function.
+
+### onSelectionChange(fn)
+
+Registers `fn(hasSelection)` (`boolean`) to run whenever active selection presence or normalized selection bounds change (covering mouse drag, double-click, triple-click, `selectAll()`, `clearSelection()`, copy/input clears, resize, `reset()`, alt-screen switches, and scrollback eviction).
 
 - **Returns.** Unsubscribe function.
 

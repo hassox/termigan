@@ -58,7 +58,7 @@ When implementing any task that crosses a gateway, follow the strict sequence in
 | [T22](T22-osc133-shell-integration.md) | P2 | done | 2 | core, platform, web | G2 | `T12` | Record OSC 133 shell integration prompt markers |
 | [T23](T23-classic-vt-and-extended-sgr.md) | P2 | done | 2 | core, web | G2 | `T05`, `T13` | Add custom tab stops, `DECSTR`, reverse video, and extended SGR underlines |
 | [T24](T24-runtime-theme-and-font-api.md) | P2 | done | 1 | web | G4 | `T07` | Add runtime `setTheme`, `setFontSize`, `setMinFontSize`, `setFontFamily`, and `boldIsBright` |
-| [T25](T25-scroll-buffer-selection-apis.md) | P2 | todo | 3 | web | G4, G5 | `T14` | Add scroll, buffer, paste, and selection host APIs |
+| [T25](T25-scroll-buffer-selection-apis.md) | P2 | done | 3 | web | G4, G5 | `T14` | Add scroll, buffer, paste, and selection host APIs |
 | [T26](T26-scrollback-search-highlights.md) | P2 | todo | 4 | core, platform, web | G2, G4 | `T12`, `T13`, `T25` | Add pure-Roc scrollback search and canvas match highlights |
 | [T27](T27-geometric-box-drawing-and-cursor.md) | P2 | done | 2 | web | — | `T13` | Draw geometric box-drawing and block glyphs and fix wide, styled, and blinking cursor |
 | [T28](T28-touch-and-drag-autoscroll.md) | P3 | todo | 4 | web | G4, G5 | `T14`, `T25` | Add touch scrolling, tap-to-focus, and selection drag-edge auto-scroll |
@@ -74,9 +74,9 @@ When implementing any task that crosses a gateway, follow the strict sequence in
 
 - **Wave 0 (complete — 13/13 merged in PR #1):** `T01`, `T02`, `T03`, `T04`, `T05`, `T06`, `T07`, `T08`, `T09`, `T10`, `T18`, `T31`, `T34`
 - **Wave 1 (complete — 9/9 merged in PR #2):** `T11`, `T12`, `T13`, `T15`, `T17`, `T19`, `T20`, `T24`, `T32`
-- **Wave 2 (complete — 9/9 done on `wave-2`):** `T14`, `T16`, `T21`, `T22`, `T23`, `T27`, `T29`, `T33`, `T35`
-- **Wave 3 (ready next — 1 task):** `T25`
-- **Wave 4 (3 tasks):** `T26`, `T28`, `T30`
+- **Wave 2 (complete — 9/9 merged in PR #3):** `T14`, `T16`, `T21`, `T22`, `T23`, `T27`, `T29`, `T33`, `T35`
+- **Wave 3 (complete — 1/1 done on `wave-3`):** `T25`
+- **Wave 4 (ready next — 3 tasks):** `T26`, `T28`, `T30`
 
 ## Conflict-free parallel tracks for Wave 0
 

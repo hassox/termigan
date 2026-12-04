@@ -31,6 +31,7 @@ node tests/wave1-canvas-api.test.mjs
 node tests/wave2-selection-element.test.mjs
 node tests/wave2-box-cursor.test.mjs
 node tests/wave2-web-integration.test.mjs
+node tests/wave3-host-apis.test.mjs
 node tests/browser-layer1.mjs
 node tests/browser-layer3.mjs
 node tests/browser-layer4.mjs
