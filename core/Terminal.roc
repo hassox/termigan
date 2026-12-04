@@ -585,8 +585,8 @@ apply_dec_private_mode = |self, { mode, switch }|
 		_ => self
 	}
 
-apply_csi : Terminal, { private_prefix : U8, intermediate : U8, params : List(U32), final_byte : U8 } -> Terminal
-apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
+apply_csi : Terminal, { private_prefix : U8, intermediate : U8, params : List(U32), subparams : List({ param_index : U8, values : List(U32) }), final_byte : U8 } -> Terminal
+apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte }|
 	if private_prefix == '?' {
 		if final_byte == 'h' or final_byte == 'l' {
 			switch = if (final_byte == 'h') ModeSwitch.Enable else ModeSwitch.Disable
@@ -728,7 +728,7 @@ apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
 				}
 				$term
 			}
-			'm' => { ..self, style: self.style.apply_sgr(params) }
+			'm' => { ..self, style: self.style.apply_sgr({ params, subparams }) }
 			'n' =>
 				match param_raw(params, { index: 0, default: 0 }) {
 					5 => append_reply(self, "\u(001b)[0n".to_utf8())
