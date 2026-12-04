@@ -57,7 +57,7 @@ jobs:
         run: |
           mkdir -p /tmp/pw
           echo '{"private":true}' > /tmp/pw/package.json
-          npm --prefix /tmp/pw install --no-save playwright@1.52.0
+          npm --prefix /tmp/pw install --no-save playwright@1.65.2
           /tmp/pw/node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
       - name: Run cross-browser verification (${{ matrix.browser }})
         run: node tests/browser-cross.mjs --browser=${{ matrix.browser }} --playwright=/tmp/pw/node_modules/playwright --require
