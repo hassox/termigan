@@ -2,6 +2,185 @@ import { readCell } from "./wasm-bridge.js";
 import { MIN_FONT_SIZE, normalizeFontSize } from "./viewport-controller.js";
 
 const DEFAULT_FONT_FAMILY = "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const DEFAULT_BLINK_INTERVAL_MS = 530;
+const BOX_DRAWING_ARMS = new Uint8Array([
+    0x11, 0x22, 0x44, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x24, 0x18, 0x28,
+    0x05, 0x06, 0x09, 0x0a, 0x50, 0x60, 0x90, 0xa0, 0x41, 0x42, 0x81, 0x82, 0x54, 0x64, 0x94, 0x58,
+    0x98, 0xa4, 0x68, 0xa8, 0x45, 0x46, 0x85, 0x49, 0x89, 0x86, 0x4a, 0x8a, 0x15, 0x16, 0x25, 0x26,
+    0x19, 0x1a, 0x29, 0x2a, 0x51, 0x52, 0x61, 0x62, 0x91, 0x92, 0xa1, 0xa2, 0x55, 0x56, 0x65, 0x66,
+    0x95, 0x59, 0x99, 0x96, 0xa5, 0x5a, 0x69, 0xa6, 0x6a, 0x9a, 0xa9, 0xaa, 0x00, 0x00, 0x00, 0x00,
+    0x33, 0xcc, 0x34, 0x1c, 0x3c, 0x07, 0x0d, 0x0f, 0x70, 0xd0, 0xf0, 0x43, 0xc1, 0xc3, 0x74, 0xdc,
+    0xfc, 0x47, 0xcd, 0xcf, 0x37, 0x1d, 0x3f, 0x73, 0xd1, 0xf3, 0x77, 0xdd, 0xff, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x01, 0x40, 0x10, 0x04, 0x02, 0x80, 0x20, 0x08, 0x21, 0x48, 0x12, 0x84,
+]);
+const QUADRANT_MASKS = new Uint8Array([4, 8, 1, 13, 9, 7, 11, 2, 6, 14]);
+const SHADE_ALPHAS = [0.25, 0.5, 0.75];
+
+function isGeometricCodepoint(cp) {
+    return (cp >= 0x2500 && cp <= 0x259f) || (cp >= 0xe0b0 && cp <= 0xe0b4);
+}
+
+function fillBox(ctx, x0, y0, x1, y1) {
+    if (x1 > x0 && y1 > y0) {
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+}
+
+function drawDashedLine(ctx, vertical, count, thick, x, y, cw, ch, lx, rx, ty, by, vx, hy, dpr, snap) {
+    const minPx = 1 / dpr;
+    if (vertical) {
+        const period = ch / count;
+        for (let i = 0; i < count; i++) {
+            const d0 = Math.max(ty, Math.min(by - minPx, snap(y + (i + 0.175) * period)));
+            const d1 = Math.min(by, Math.max(d0 + minPx, snap(y + (i + 0.825) * period)));
+            fillBox(ctx, vx, d0, vx + thick, d1);
+        }
+    } else {
+        const period = cw / count;
+        for (let i = 0; i < count; i++) {
+            const d0 = Math.max(lx, Math.min(rx - minPx, snap(x + (i + 0.175) * period)));
+            const d1 = Math.min(rx, Math.max(d0 + minPx, snap(x + (i + 0.825) * period)));
+            fillBox(ctx, d0, hy, d1, hy + thick);
+        }
+    }
+}
+
+function drawSingleBox(ctx, u, r, d, l, lx, rx, ty, by, mx, my, vxL, vxH, hyL, hyH, lightT, heavyT) {
+    if (u === 0 && d === 0 && l > 0 && l === r) {
+        const hy = l === 2 ? hyH : hyL;
+        const t = l === 2 ? heavyT : lightT;
+        fillBox(ctx, lx, hy, rx, hy + t);
+        return;
+    }
+    if (l === 0 && r === 0 && u > 0 && u === d) {
+        const vx = u === 2 ? vxH : vxL;
+        const t = u === 2 ? heavyT : lightT;
+        fillBox(ctx, vx, ty, vx + t, by);
+        return;
+    }
+    const hasV = u > 0 || d > 0;
+    const hasH = l > 0 || r > 0;
+    const jLeft = u === 2 || d === 2 ? vxH : vxL;
+    const jRight = u === 2 || d === 2 ? vxH + heavyT : vxL + lightT;
+    const jTop = l === 2 || r === 2 ? hyH : hyL;
+    const jBottom = l === 2 || r === 2 ? hyH + heavyT : hyL + lightT;
+
+    if (l > 0 && l === r) {
+        const hy = l === 2 ? hyH : hyL;
+        const t = l === 2 ? heavyT : lightT;
+        fillBox(ctx, lx, hy, rx, hy + t);
+    } else {
+        if (l > 0) {
+            const hy = l === 2 ? hyH : hyL;
+            const t = l === 2 ? heavyT : lightT;
+            const endX = !hasV ? mx : (r === 0 || l >= r ? jRight : jLeft);
+            fillBox(ctx, lx, hy, endX, hy + t);
+        }
+        if (r > 0) {
+            const hy = r === 2 ? hyH : hyL;
+            const t = r === 2 ? heavyT : lightT;
+            const startX = !hasV ? mx : (l === 0 || r >= l ? jLeft : jRight);
+            fillBox(ctx, startX, hy, rx, hy + t);
+        }
+    }
+
+    if (u > 0 && u === d) {
+        const vx = u === 2 ? vxH : vxL;
+        const t = u === 2 ? heavyT : lightT;
+        fillBox(ctx, vx, ty, vx + t, by);
+    } else {
+        if (u > 0) {
+            const vx = u === 2 ? vxH : vxL;
+            const t = u === 2 ? heavyT : lightT;
+            const endY = !hasH ? my : (d === 0 || u >= d ? jBottom : jTop);
+            fillBox(ctx, vx, ty, vx + t, endY);
+        }
+        if (d > 0) {
+            const vx = d === 2 ? vxH : vxL;
+            const t = d === 2 ? heavyT : lightT;
+            const startY = !hasH ? my : (u === 0 || d >= u ? jTop : jBottom);
+            fillBox(ctx, vx, startY, vx + t, by);
+        }
+    }
+}
+
+function drawDoubleBox(ctx, u, r, d, l, x, y, cw, ch, lx, rx, ty, by, vxL, hyL, lightT, dpr, snap) {
+    const w = rx - lx;
+    const h = by - ty;
+    const minPx = 1 / dpr;
+    const gapX = w >= 3 * lightT ? lightT : Math.max(minPx, snap(Math.max(minPx, w - 2 * lightT)));
+    const gapY = h >= 3 * lightT ? lightT : Math.max(minPx, snap(Math.max(minPx, h - 2 * lightT)));
+    const vx0 = Math.max(lx, Math.min(rx - lightT, snap(x + (cw - (2 * lightT + gapX)) * 0.5)));
+    const vx1 = Math.min(rx - lightT, vx0 + lightT + gapX);
+    const hy0 = Math.max(ty, Math.min(by - lightT, snap(y + (ch - (2 * lightT + gapY)) * 0.5)));
+    const hy1 = Math.min(by - lightT, hy0 + lightT + gapY);
+
+    if (l === 3 && r === 3) {
+        if (u !== 3) {
+            fillBox(ctx, lx, hy0, rx, hy0 + lightT);
+        } else {
+            fillBox(ctx, lx, hy0, vx0 + lightT, hy0 + lightT);
+            fillBox(ctx, vx1, hy0, rx, hy0 + lightT);
+        }
+        if (d !== 3) {
+            fillBox(ctx, lx, hy1, rx, hy1 + lightT);
+        } else {
+            fillBox(ctx, lx, hy1, vx0 + lightT, hy1 + lightT);
+            fillBox(ctx, vx1, hy1, rx, hy1 + lightT);
+        }
+    } else if (l === 3) {
+        const topEnd = u === 3 ? vx0 + lightT : (u === 1 ? vxL + lightT : (d === 3 ? vx1 + lightT : vxL + lightT));
+        const botEnd = d === 3 ? vx0 + lightT : (d === 1 ? vxL + lightT : (u === 3 ? vx1 + lightT : vxL + lightT));
+        fillBox(ctx, lx, hy0, topEnd, hy0 + lightT);
+        fillBox(ctx, lx, hy1, botEnd, hy1 + lightT);
+    } else if (r === 3) {
+        const topStart = u === 3 ? vx1 : (u === 1 ? vxL : (d === 3 ? vx0 : vxL));
+        const botStart = d === 3 ? vx1 : (d === 1 ? vxL : (u === 3 ? vx0 : vxL));
+        fillBox(ctx, topStart, hy0, rx, hy0 + lightT);
+        fillBox(ctx, botStart, hy1, rx, hy1 + lightT);
+    } else if (l === 1 && r === 1) {
+        fillBox(ctx, lx, hyL, rx, hyL + lightT);
+    } else if (l === 1) {
+        const endX = u === 3 && d === 3 ? vx0 + lightT : vx1 + lightT;
+        fillBox(ctx, lx, hyL, endX, hyL + lightT);
+    } else if (r === 1) {
+        const startX = u === 3 && d === 3 ? vx1 : vx0;
+        fillBox(ctx, startX, hyL, rx, hyL + lightT);
+    }
+
+    if (u === 3 && d === 3) {
+        if (l !== 3) {
+            fillBox(ctx, vx0, ty, vx0 + lightT, by);
+        } else {
+            fillBox(ctx, vx0, ty, vx0 + lightT, hy0 + lightT);
+            fillBox(ctx, vx0, hy1, vx0 + lightT, by);
+        }
+        if (r !== 3) {
+            fillBox(ctx, vx1, ty, vx1 + lightT, by);
+        } else {
+            fillBox(ctx, vx1, ty, vx1 + lightT, hy0 + lightT);
+            fillBox(ctx, vx1, hy1, vx1 + lightT, by);
+        }
+    } else if (u === 3) {
+        const leftEnd = l === 3 ? hy0 + lightT : (l === 1 ? hyL + lightT : (r === 3 ? hy1 + lightT : hyL + lightT));
+        const rightEnd = r === 3 ? hy0 + lightT : (r === 1 ? hyL + lightT : (l === 3 ? hy1 + lightT : hyL + lightT));
+        fillBox(ctx, vx0, ty, vx0 + lightT, leftEnd);
+        fillBox(ctx, vx1, ty, vx1 + lightT, rightEnd);
+    } else if (d === 3) {
+        const leftStart = l === 3 ? hy1 : (l === 1 ? hyL : (r === 3 ? hy0 : hyL));
+        const rightStart = r === 3 ? hy1 : (r === 1 ? hyL : (l === 3 ? hy0 : hyL));
+        fillBox(ctx, vx0, leftStart, vx0 + lightT, by);
+        fillBox(ctx, vx1, rightStart, vx1 + lightT, by);
+    } else if (u === 1 && d === 1) {
+        fillBox(ctx, vxL, ty, vxL + lightT, by);
+    } else if (u === 1) {
+        const endY = l === 3 && r === 3 ? hy0 + lightT : hy1 + lightT;
+        fillBox(ctx, vxL, ty, vxL + lightT, endY);
+    } else if (d === 1) {
+        const startY = l === 3 && r === 3 ? hy1 : hy0;
+        fillBox(ctx, vxL, startY, vxL + lightT, by);
+    }
+}
 const THEME_STRING_KEYS = [
     "background",
     "foreground",
@@ -114,6 +293,10 @@ export class CanvasRenderer {
         this._cssHeight = 0;
         this._cssScale = 1;
         this._lastFrameMeta = null;
+        this._cursorBlinkOn = true;
+        this._blinkTimer = 0;
+        this._blinkIntervalMs = DEFAULT_BLINK_INTERVAL_MS;
+        this._disposed = false;
         this._baseFontSize = this._fontSize;
         this._baseMetrics = this._computeMetrics(this._fontSize);
         this._cellWidth = this._baseMetrics.cellWidth;
@@ -238,7 +421,87 @@ export class CanvasRenderer {
     }
 
     setFocused(focused) {
-        this._focused = Boolean(focused);
+        const next = Boolean(focused);
+        if (next === this._focused) {
+            return;
+        }
+        this._focused = next;
+        if (!next) {
+            this._stopBlinkTimer();
+        } else if (this._lastFrameMeta) {
+            this._syncBlink(this._lastFrameMeta, true);
+        }
+    }
+
+    _prefersReducedMotion() {
+        return (
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            Boolean(window.matchMedia("(prefers-reduced-motion: reduce)")?.matches)
+        );
+    }
+
+    _shouldBlink(meta) {
+        return Boolean(
+            !this._disposed &&
+            this._focused &&
+            meta &&
+            meta.cursorVisible &&
+            meta.scrollOffset === 0 &&
+            (meta.cursorStyle === 1 || meta.cursorStyle === 3 || meta.cursorStyle === 5) &&
+            !this._prefersReducedMotion(),
+        );
+    }
+
+    _stopBlinkTimer() {
+        if (this._blinkTimer !== 0) {
+            clearInterval(this._blinkTimer);
+            this._blinkTimer = 0;
+        }
+        this._cursorBlinkOn = true;
+    }
+
+    _startBlinkTimer() {
+        if (this._blinkTimer !== 0) {
+            clearInterval(this._blinkTimer);
+        }
+        this._cursorBlinkOn = true;
+        this._blinkTimer = setInterval(() => this._onBlinkTick(), this._blinkIntervalMs);
+    }
+
+    _syncBlink(meta, resetPhase = false) {
+        if (!this._shouldBlink(meta)) {
+            this._stopBlinkTimer();
+            return;
+        }
+        if (this._blinkTimer === 0 || resetPhase) {
+            this._startBlinkTimer();
+        }
+    }
+
+    _onBlinkTick() {
+        const meta = this._lastFrameMeta;
+        if (!this._shouldBlink(meta)) {
+            const wasOff = !this._cursorBlinkOn;
+            this._stopBlinkTimer();
+            if (wasOff && !this._disposed && meta && meta.cursorRow >= 0 && meta.cursorRow < meta.rows) {
+                this._paintRow(meta.cursorRow, this._rowCache[meta.cursorRow], meta);
+                this._paintCursor(meta);
+            }
+            return;
+        }
+        this._cursorBlinkOn = !this._cursorBlinkOn;
+        if (meta.cursorRow >= 0 && meta.cursorRow < meta.rows) {
+            this._paintRow(meta.cursorRow, this._rowCache[meta.cursorRow], meta);
+            if (this._cursorBlinkOn) {
+                this._paintCursor(meta);
+            }
+        }
+    }
+
+    dispose() {
+        this._disposed = true;
+        this._stopBlinkTimer();
     }
 
     setSelection(selection) {
@@ -361,6 +624,228 @@ export class CanvasRenderer {
             return null;
         }
         return { start, end };
+    }
+
+    _drawGeometricGlyph(ctx, cp, x, y, cw, ch, fg) {
+        if (!isGeometricCodepoint(cp)) {
+            return false;
+        }
+        const dpr = this._dpr > 0 ? this._dpr : 1;
+        const snap = (v) => Math.round(v * dpr + 1e-9) / dpr;
+        const lx = snap(x);
+        const rx = snap(x + cw);
+        const ty = snap(y);
+        const by = snap(y + ch);
+        const w = rx - lx;
+        const h = by - ty;
+        if (w <= 0 || h <= 0) {
+            return true;
+        }
+        const minPx = 1 / dpr;
+        const lightT = Math.max(minPx, Math.round(Math.max(1, ch / 12) * dpr) / dpr);
+        const heavyT = lightT * 2;
+        ctx.fillStyle = fg;
+
+        if (cp <= 0x257f) {
+            const mx = snap(x + cw * 0.5);
+            const my = snap(y + ch * 0.5);
+            const vxL = snap(x + (cw - lightT) * 0.5);
+            const vxH = snap(x + (cw - heavyT) * 0.5);
+            const hyL = snap(y + (ch - lightT) * 0.5);
+            const hyH = snap(y + (ch - heavyT) * 0.5);
+            const arms = BOX_DRAWING_ARMS[cp - 0x2500];
+            if (arms !== 0) {
+                const u = (arms >>> 6) & 3;
+                const r = (arms >>> 4) & 3;
+                const d = (arms >>> 2) & 3;
+                const l = arms & 3;
+                if (u === 3 || r === 3 || d === 3 || l === 3) {
+                    drawDoubleBox(ctx, u, r, d, l, x, y, cw, ch, lx, rx, ty, by, vxL, hyL, lightT, dpr, snap);
+                } else {
+                    drawSingleBox(ctx, u, r, d, l, lx, rx, ty, by, mx, my, vxL, vxH, hyL, hyH, lightT, heavyT);
+                }
+                return true;
+            }
+            if ((cp >= 0x2504 && cp <= 0x250b) || (cp >= 0x254c && cp <= 0x254f)) {
+                const isHeavy = (cp & 1) === 1;
+                const isVertical = cp >= 0x254e || (cp >= 0x2506 && cp <= 0x2507) || (cp >= 0x250a && cp <= 0x250b);
+                const count = cp >= 0x254c ? 2 : (cp <= 0x2507 ? 3 : 4);
+                const thick = isHeavy ? heavyT : lightT;
+                drawDashedLine(
+                    ctx,
+                    isVertical,
+                    count,
+                    thick,
+                    x,
+                    y,
+                    cw,
+                    ch,
+                    lx,
+                    rx,
+                    ty,
+                    by,
+                    isHeavy ? vxH : vxL,
+                    isHeavy ? hyH : hyL,
+                    dpr,
+                    snap,
+                );
+                return true;
+            }
+            if (cp >= 0x256d && cp <= 0x2570) {
+                const cx = vxL + lightT * 0.5;
+                const cy = hyL + lightT * 0.5;
+                const rad = Math.max(0, Math.min(cx - lx, rx - cx, cy - ty, by - cy));
+                ctx.strokeStyle = fg;
+                ctx.lineWidth = lightT;
+                ctx.lineCap = "butt";
+                ctx.beginPath();
+                if (cp === 0x256d) {
+                    ctx.moveTo(rx, cy);
+                    ctx.lineTo(cx + rad, cy);
+                    ctx.quadraticCurveTo(cx, cy, cx, cy + rad);
+                    ctx.lineTo(cx, by);
+                } else if (cp === 0x256e) {
+                    ctx.moveTo(lx, cy);
+                    ctx.lineTo(cx - rad, cy);
+                    ctx.quadraticCurveTo(cx, cy, cx, cy + rad);
+                    ctx.lineTo(cx, by);
+                } else if (cp === 0x256f) {
+                    ctx.moveTo(lx, cy);
+                    ctx.lineTo(cx - rad, cy);
+                    ctx.quadraticCurveTo(cx, cy, cx, cy - rad);
+                    ctx.lineTo(cx, ty);
+                } else {
+                    ctx.moveTo(rx, cy);
+                    ctx.lineTo(cx + rad, cy);
+                    ctx.quadraticCurveTo(cx, cy, cx, cy - rad);
+                    ctx.lineTo(cx, ty);
+                }
+                ctx.stroke();
+                return true;
+            }
+            ctx.strokeStyle = fg;
+            ctx.lineWidth = lightT;
+            ctx.lineCap = "butt";
+            ctx.beginPath();
+            if (cp === 0x2571 || cp === 0x2573) {
+                ctx.moveTo(rx, ty);
+                ctx.lineTo(lx, by);
+            }
+            if (cp === 0x2572 || cp === 0x2573) {
+                ctx.moveTo(lx, ty);
+                ctx.lineTo(rx, by);
+            }
+            ctx.stroke();
+            return true;
+        }
+
+        if (cp <= 0x259f) {
+            if (cp === 0x2588) {
+                ctx.fillRect(lx, ty, w, h);
+                return true;
+            }
+            if (cp === 0x2580) {
+                fillBox(ctx, lx, ty, rx, Math.max(ty + minPx, snap(y + ch * 0.5)));
+                return true;
+            }
+            if (cp <= 0x2587) {
+                const k = cp - 0x2580;
+                const top = Math.min(by - minPx, snap(y + (ch * (8 - k)) / 8));
+                fillBox(ctx, lx, top, rx, by);
+                return true;
+            }
+            if (cp <= 0x258f) {
+                const k = 0x2590 - cp;
+                const right = Math.max(lx + minPx, snap(x + (cw * k) / 8));
+                fillBox(ctx, lx, ty, right, by);
+                return true;
+            }
+            if (cp === 0x2590) {
+                const left = Math.min(rx - minPx, snap(x + cw * 0.5));
+                fillBox(ctx, left, ty, rx, by);
+                return true;
+            }
+            if (cp <= 0x2593) {
+                const prevAlpha = ctx.globalAlpha;
+                ctx.globalAlpha = prevAlpha * SHADE_ALPHAS[cp - 0x2591];
+                ctx.fillRect(lx, ty, w, h);
+                ctx.globalAlpha = prevAlpha;
+                return true;
+            }
+            if (cp === 0x2594) {
+                const bottom = Math.max(ty + minPx, snap(y + ch / 8));
+                fillBox(ctx, lx, ty, rx, bottom);
+                return true;
+            }
+            if (cp === 0x2595) {
+                const left = Math.min(rx - minPx, snap(x + (cw * 7) / 8));
+                fillBox(ctx, left, ty, rx, by);
+                return true;
+            }
+            const mask = QUADRANT_MASKS[cp - 0x2596];
+            const mx = snap(x + cw * 0.5);
+            const my = snap(y + ch * 0.5);
+            if ((mask & 1) !== 0) {
+                fillBox(ctx, lx, ty, mx, my);
+            }
+            if ((mask & 2) !== 0) {
+                fillBox(ctx, mx, ty, rx, my);
+            }
+            if ((mask & 4) !== 0) {
+                fillBox(ctx, lx, my, mx, by);
+            }
+            if ((mask & 8) !== 0) {
+                fillBox(ctx, mx, my, rx, by);
+            }
+            return true;
+        }
+
+        const midY = ty + h * 0.5;
+        if (cp === 0xe0b0) {
+            ctx.beginPath();
+            ctx.moveTo(lx, ty);
+            ctx.lineTo(rx, midY);
+            ctx.lineTo(lx, by);
+            ctx.closePath();
+            ctx.fill();
+            return true;
+        }
+        if (cp === 0xe0b2) {
+            ctx.beginPath();
+            ctx.moveTo(rx, ty);
+            ctx.lineTo(lx, midY);
+            ctx.lineTo(rx, by);
+            ctx.closePath();
+            ctx.fill();
+            return true;
+        }
+        if (cp === 0xe0b1 || cp === 0xe0b3) {
+            ctx.strokeStyle = fg;
+            ctx.lineWidth = lightT;
+            ctx.lineCap = "butt";
+            ctx.lineJoin = "miter";
+            ctx.beginPath();
+            if (cp === 0xe0b1) {
+                ctx.moveTo(lx, ty);
+                ctx.lineTo(rx, midY);
+                ctx.lineTo(lx, by);
+            } else {
+                ctx.moveTo(rx, ty);
+                ctx.lineTo(lx, midY);
+                ctx.lineTo(rx, by);
+            }
+            ctx.stroke();
+            return true;
+        }
+        if (cp === 0xe0b4) {
+            ctx.beginPath();
+            ctx.moveTo(lx, ty);
+            ctx.ellipse(lx, midY, w, h * 0.5, 0, -Math.PI * 0.5, Math.PI * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            return true;
+        }
+        return false;
     }
 
     _paintRow(rowIndex, rowData, meta) {
@@ -604,8 +1089,16 @@ export class CanvasRenderer {
                 }
             } else {
                 flushRun();
-                applyGlyphState(fontIdx, fg, alpha);
-                ctx.fillText(String.fromCodePoint(cp), padX + c * cw, baseline);
+                if (activeAlpha !== alpha) {
+                    ctx.globalAlpha = alpha;
+                    activeAlpha = alpha;
+                }
+                if (width === 1 && isGeometricCodepoint(cp) && this._drawGeometricGlyph(ctx, cp, padX + c * cw, y, cw, ch, fg)) {
+                    activeFill = fg;
+                } else {
+                    applyGlyphState(fontIdx, fg, alpha);
+                    ctx.fillText(String.fromCodePoint(cp), padX + c * cw, baseline);
+                }
             }
         }
         flushRun();
@@ -704,33 +1197,42 @@ export class CanvasRenderer {
         if (!meta.cursorVisible || meta.scrollOffset !== 0) {
             return;
         }
+        if (this._shouldBlink(meta) && !this._cursorBlinkOn) {
+            return;
+        }
         const ctx = this._ctx;
         const cw = this._cellWidth;
         const ch = this._cellHeight;
         const x = this._padX + meta.cursorCol * cw;
         const y = this._padY + meta.cursorRow * ch;
         const style = meta.cursorStyle;
+        const row = this._rowCache[meta.cursorRow];
+        const cell = readCell(row, meta.cursorCol);
+        const span = cell && cell.width === 2 ? 2 : 1;
+        const cursorW = cw * span;
 
         ctx.save();
         if (!this._focused) {
             ctx.strokeStyle = this._theme.cursor;
             ctx.lineWidth = 1.5;
-            ctx.strokeRect(x + 0.75, y + 0.75, cw - 1.5, ch - 1.5);
+            ctx.strokeRect(x + 0.75, y + 0.75, cursorW - 1.5, ch - 1.5);
         } else if (style === 3 || style === 4) {
             ctx.fillStyle = this._theme.cursor;
-            ctx.fillRect(x, y + ch - 2.5, cw, 2.5);
+            ctx.fillRect(x, y + ch - 2.5, cursorW, 2.5);
         } else if (style === 5 || style === 6) {
             ctx.fillStyle = this._theme.cursor;
             ctx.fillRect(x, y + 1, 2, ch - 2);
         } else {
             ctx.fillStyle = this._theme.cursor;
-            ctx.fillRect(x, y, cw, ch);
-            const row = this._rowCache[meta.cursorRow];
-            const cell = readCell(row, meta.cursorCol);
-            if (cell && cell.cp > 32) {
-                ctx.fillStyle = this._theme.cursorAccent;
-                ctx.font = this._fontCache[0];
-                ctx.fillText(String.fromCodePoint(cell.cp), x, y + Math.floor(ch * 0.78));
+            ctx.fillRect(x, y, cursorW, ch);
+            if (cell && cell.cp > 32 && (cell.attrs & 64) === 0) {
+                const accent = this._theme.cursorAccent;
+                if (!(span === 1 && isGeometricCodepoint(cell.cp) && this._drawGeometricGlyph(ctx, cell.cp, x, y, cw, ch, accent))) {
+                    const fontIdx = ((cell.attrs & 1) !== 0 ? 1 : 0) | ((cell.attrs & 4) !== 0 ? 2 : 0);
+                    ctx.fillStyle = accent;
+                    ctx.font = this._fontCache[fontIdx];
+                    ctx.fillText(String.fromCodePoint(cell.cp), x, y + Math.floor(ch * 0.78));
+                }
             }
         }
         ctx.restore();
@@ -794,7 +1296,20 @@ export class CanvasRenderer {
             }
         }
 
+        const prevMeta = this._lastFrameMeta;
+        const cursorMoved =
+            !this._lastCursor ||
+            this._lastCursor.row !== frame.cursorRow ||
+            this._lastCursor.col !== frame.cursorCol;
+        const styleChanged =
+            !prevMeta ||
+            prevMeta.cursorStyle !== frame.cursorStyle ||
+            prevMeta.cursorVisible !== frame.cursorVisible ||
+            prevMeta.scrollOffset !== frame.scrollOffset;
+        const hasActivity = frame.dirtyRows.length > 0 || cursorMoved || styleChanged;
+
         this._lastFrameMeta = frame;
+        this._syncBlink(frame, hasActivity);
         for (const idx of rowsToRepaint) {
             if (idx >= 0 && idx < frame.rows) {
                 this._paintRow(idx, this._rowCache[idx], frame);
