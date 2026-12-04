@@ -8,6 +8,7 @@ import Modes
 import Parser
 import Reflow
 import Row
+import Scrollback
 import Style
 
 EraseLineMode := [ToEnd, ToStart, All]
@@ -29,7 +30,7 @@ max_rows : U32
 max_rows = 512
 
 empty_parked_row : Row
-empty_parked_row = Row.{ cells: [], wrapped: False, dirty: False }
+empty_parked_row = Row.{ cells: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: False }
 
 clamp_u32 : U32, { min : U32, max : U32 } -> U32
 clamp_u32 = |val, { min, max }| U32.min(U32.max(val, min), max)
@@ -85,8 +86,7 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 			self
 		} else {
 			var $scrollback = self.scrollback
-			# Park scrollback so self releases its reference and appends mutate in place.
-			parked = { ..self, scrollback: [] }
+			parked = { ..self, scrollback: Scrollback.init(0) }
 			should_evict = match policy {
 				EvictToScrollback =>
 					!parked.modes.is_alt_screen()
@@ -99,11 +99,7 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 			if should_evict {
 				for row_idx in 0..<lines {
 					evicted = parked.grid.get(row_idx.to_u64()) ?? crash "Terminal.scroll_region_up: evicted row out of bounds"
-					$scrollback = $scrollback.append({ ..evicted, dirty: False })
-				}
-				cap64 = parked.scrollback_cap.to_u64()
-				if $scrollback.len() > cap64 {
-					$scrollback = $scrollback.drop_first($scrollback.len() - cap64)
+					$scrollback = $scrollback.push({ ..evicted, dirty: False })
 				}
 			}
 			var $new_grid = List.with_capacity(parked.rows.to_u64())
@@ -218,7 +214,7 @@ insert_chars_in_row = |self, count| {
 						$next = set_cell_at($next, { index: last_c.to_u64(), cell: Cell.blank_with_bg(bg) })
 					}
 				}
-				Row.{ cells: $next, wrapped: False, dirty: True }
+				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -251,7 +247,7 @@ delete_chars_in_row = |self, count| {
 					}
 					$next = $next.append(cell)
 				}
-				Row.{ cells: $next, wrapped: False, dirty: True }
+				Row.{ cells: $next, wrapped: False, wrap_pad: Row.WrapPad.NoPad, dirty: True }
 			},
 		},
 	)
@@ -263,6 +259,7 @@ erase_chars_in_row = |self, count| {
 	row_idx = self.cursor.row
 	col_idx = self.cursor.col
 	end_col = U32.min(col_idx + count, self.cols)
+	cols = self.cols
 	bg = self.style.bg
 	updated = update_row_at(
 		self,
@@ -270,12 +267,13 @@ erase_chars_in_row = |self, count| {
 			row_idx,
 			update: |row| {
 				was_wrapped = row.wrapped
+				next_pad = if (end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
 				var $cells = row.cells
 				for c in col_idx..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: Cell.blank_with_bg(bg) })
 				}
-				Row.{ cells: $cells, wrapped: was_wrapped, dirty: True }
+				Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -299,18 +297,20 @@ erase_line = |self, mode| {
 		ToEnd | All => True
 		ToStart => False
 	}
+	cols = self.cols
 	updated = update_row_at(
 		self,
 		{
 			row_idx,
 			update: |row| {
 				next_wrapped = if (clears_wrap) False else row.wrapped
+				next_pad = if (clears_wrap or end_col >= cols) Row.WrapPad.NoPad else row.wrap_pad
 				var $cells = row.cells
 				for c in start_col..<end_col {
 					$cells = clear_wide_overlap($cells, { col_idx: c, bg })
 					$cells = set_cell_at($cells, { index: c.to_u64(), cell: blank })
 				}
-				Row.{ cells: $cells, wrapped: next_wrapped, dirty: True }
+				Row.{ cells: $cells, wrapped: next_wrapped, wrap_pad: next_pad, dirty: True }
 			},
 		},
 	)
@@ -324,7 +324,9 @@ erase_display = |self, mode|
 			if self.modes.is_alt_screen() {
 				self
 			} else {
-				{ ..self, scrollback: [] }
+				sb = self.scrollback
+				parked = { ..self, scrollback: Scrollback.init(0) }
+				{ ..parked, scrollback: sb.clear() }
 			}
 		All => {
 			cleared = List.repeat(Row.blank_with_bg(self.cols, self.style.bg), self.rows.to_u64())
@@ -380,7 +382,8 @@ print_cp = |self, raw_cp| {
 						} else {
 							row.cells
 						}
-						Row.{ cells: next_cells, wrapped: True, dirty: True }
+						wrap_pad = if (should_blank_trailing) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
+						Row.{ cells: next_cells, wrapped: True, wrap_pad, dirty: True }
 					},
 				},
 			)
@@ -404,6 +407,7 @@ print_cp = |self, raw_cp| {
 				row_idx,
 				update: |row| {
 					was_wrapped = row.wrapped
+					next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else row.wrap_pad
 					var $cells = clear_wide_overlap(row.cells, { col_idx, bg: style.bg })
 					if eff_w == 2 and col_idx + 1 < cols {
 						$cells = clear_wide_overlap($cells, { col_idx: col_idx + 1, bg: style.bg })
@@ -415,7 +419,7 @@ print_cp = |self, raw_cp| {
 						cell = Cell.from_style({ cp, style, width: 1 })
 						$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell })
 					}
-					Row.{ cells: $cells, wrapped: was_wrapped, dirty: True }
+					Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
 				},
 			},
 		)
@@ -459,45 +463,47 @@ exit_alt_screen = |self, restore_mode|
 		self
 	} else {
 		needs_reflow = self.saved_normal_cols != self.cols or self.saved_normal_rows != self.rows
+		sb = self.scrollback
+		saved_grid = self.saved_normal_grid
+		parked = { ..self, scrollback: Scrollback.init(0), saved_normal_grid: [] }
 		restored = if needs_reflow {
 			Reflow.reflow_normal({
-				scrollback: self.scrollback,
-				grid: self.saved_normal_grid,
-				next_cols: self.cols,
-				next_rows: self.rows,
-				scrollback_cap: self.scrollback_cap,
-				cursor: self.saved_normal_cursor,
+				scrollback: sb,
+				grid: saved_grid,
+				next_cols: parked.cols,
+				next_rows: parked.rows,
+				scrollback_cap: parked.scrollback_cap,
+				cursor: parked.saved_normal_cursor,
 			})
 		} else {
 			{
-				scrollback: self.scrollback,
-				grid: self.saved_normal_grid.map(|row| { ..row, dirty: True }),
-				cursor: self.saved_normal_cursor,
+				scrollback: sb,
+				grid: saved_grid.map(|row| { ..row, dirty: True }),
+				cursor: parked.saved_normal_cursor,
 			}
 		}
 		target_cursor = match restore_mode {
 			RestoreCursor => restored.cursor
-			KeepCursor => self.cursor
+			KeepCursor => parked.cursor
 		}
 		next_cursor = Cursor.{
-			row: clamp_u32(target_cursor.row, { min: 0, max: self.rows - 1 }),
-			col: clamp_u32(target_cursor.col, { min: 0, max: self.cols - 1 }),
+			row: clamp_u32(target_cursor.row, { min: 0, max: parked.rows - 1 }),
+			col: clamp_u32(target_cursor.col, { min: 0, max: parked.cols - 1 }),
 			pending_wrap: False,
 		}
 		next_style = match restore_mode {
-			RestoreCursor => self.saved_normal_style
-			KeepCursor => self.style
+			RestoreCursor => parked.saved_normal_style
+			KeepCursor => parked.style
 		}
 		{
-			..self,
+			..parked,
 			scrollback: restored.scrollback,
 			grid: restored.grid,
-			saved_normal_grid: [],
 			cursor: next_cursor,
 			style: next_style,
 			scroll_top: 0,
-			scroll_bottom: self.rows - 1,
-			modes: { ..self.modes, screen: Modes.ScreenBuffer.Normal },
+			scroll_bottom: parked.rows - 1,
+			modes: { ..parked.modes, screen: Modes.ScreenBuffer.Normal },
 			full_dirty: True,
 		}
 	}
@@ -1042,7 +1048,7 @@ Terminal :: {
 	rows : U32,
 	scrollback_cap : U32,
 	grid : List(Row),
-	scrollback : List(Row),
+	scrollback : Scrollback,
 	saved_normal_grid : List(Row),
 	saved_normal_cols : U32,
 	saved_normal_rows : U32,
@@ -1073,7 +1079,7 @@ Terminal :: {
 			rows: clamped_rows,
 			scrollback_cap,
 			grid: List.repeat(Row.blank(clamped_cols), clamped_rows.to_u64()),
-			scrollback: [],
+			scrollback: Scrollback.init(scrollback_cap.to_u64()),
 			saved_normal_grid: [],
 			saved_normal_cols: clamped_cols,
 			saved_normal_rows: clamped_rows,
@@ -1117,6 +1123,9 @@ Terminal :: {
 
 	scrollback_len : Terminal -> U64
 	scrollback_len = |self| self.scrollback.len()
+
+	evicted_count : Terminal -> U32
+	evicted_count = |self| self.scrollback.evicted_u32()
 
 	grid_len : Terminal -> U64
 	grid_len = |self| self.grid.len()
@@ -1200,24 +1209,27 @@ Terminal :: {
 				full_dirty: True,
 			}
 		} else {
+			sb = self.scrollback
+			grid = self.grid
+			parked = { ..self, scrollback: Scrollback.init(0), grid: [] }
 			res = Reflow.reflow_normal({
-				scrollback: self.scrollback,
-				grid: self.grid,
+				scrollback: sb,
+				grid,
 				next_cols,
 				next_rows,
-				scrollback_cap: self.scrollback_cap,
-				cursor: self.cursor,
+				scrollback_cap: parked.scrollback_cap,
+				cursor: parked.cursor,
 			})
 			{
-				..self,
+				..parked,
 				cols: next_cols,
 				rows: next_rows,
 				scrollback: res.scrollback,
 				grid: res.grid,
 				cursor: res.cursor,
 				saved_cursor: Cursor.{
-					row: clamp_u32(self.saved_cursor.row, { min: 0, max: next_rows - 1 }),
-					col: clamp_u32(self.saved_cursor.col, { min: 0, max: next_cols - 1 }),
+					row: clamp_u32(parked.saved_cursor.row, { min: 0, max: next_rows - 1 }),
+					col: clamp_u32(parked.saved_cursor.col, { min: 0, max: next_cols - 1 }),
 					pending_wrap: False,
 				},
 				scroll_top: 0,
@@ -1250,27 +1262,31 @@ Terminal :: {
 				row = row_by_abs_index(self, r.to_u64())
 				col_start = if (r == sr) sc else 0
 				raw_col_end = if (r == er) ec else max_c
-				if !row.wrapped or r == er {
-					var $trimmed = col_start
-					for scan in col_start..=raw_col_end {
-						cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
-						if cell.cp != ' ' or cell.width == 0 {
-							$trimmed = scan + 1
+				has_wide_pad = row.wrapped and row.wrap_pad == Row.WrapPad.WideCharPad and max_c > 0
+				eff_end = if (has_wide_pad and raw_col_end == max_c) max_c - 1 else raw_col_end
+				if eff_end >= col_start {
+					if !row.wrapped or r == er {
+						var $trimmed = col_start
+						for scan in col_start..=eff_end {
+							cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
+							if cell.cp != ' ' or cell.width == 0 {
+								$trimmed = scan + 1
+							}
 						}
-					}
-					if $trimmed > col_start {
-						for c in col_start..<$trimmed {
-							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
+						if $trimmed > col_start {
+							for c in col_start..<$trimmed {
+								cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
+								if cell.width > 0 {
+									$out = Codepoint.append_utf8($out, cell.cp)
+								}
+							}
+						}
+					} else {
+						for c in col_start..=eff_end {
+							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
 							if cell.width > 0 {
 								$out = Codepoint.append_utf8($out, cell.cp)
 							}
-						}
-					}
-				} else {
-					for c in col_start..=raw_col_end {
-						cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
-						if cell.width > 0 {
-							$out = Codepoint.append_utf8($out, cell.cp)
 						}
 					}
 				}
@@ -1494,4 +1510,48 @@ expect {
 		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
 	taken = t0.take_replies()
 	taken.replies == "\u(001b)[?1;1$y\u(001b)[?2004;2$y\u(001b)[?2026;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
+}
+
+## Terminal.evicted_count advances monotonically on overwrite, CSI 3 J, and reflow overflow, ignoring alt CSI 3 J.
+expect {
+	t0 = Terminal.init({ cols: 8, rows: 2, scrollback_cap: 3 })
+		.write("L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6".to_utf8())
+	t_alt_clear = t0.write("\u(001b)[?1049hALT\u(001b)[3J\u(001b)[?1049l".to_utf8())
+	t_clear = t_alt_clear.write("\u(001b)[3J".to_utf8())
+	t_reflow = Terminal.init({ cols: 8, rows: 2, scrollback_cap: 3 })
+		.write("ABCDEF\r\nGHIJKL\r\nMNOPQR\r\nSTUVWX\r\nYZ0123".to_utf8())
+		.resize({ cols: 3, rows: 2 })
+	t_zero = Terminal.init({ cols: 8, rows: 3, scrollback_cap: 0 })
+		.write("A\r\nB\r\nC\r\nD\r\nE".to_utf8())
+		.resize({ cols: 4, rows: 2 })
+	t0.scrollback_len() == 3
+		and t0.evicted_count() == 2
+		and t_alt_clear.scrollback_len() == 3
+		and t_alt_clear.evicted_count() == 2
+		and t_clear.scrollback_len() == 0
+		and t_clear.evicted_count() == 5
+		and t_clear.reset().evicted_count() == 0
+		and t_reflow.scrollback_len() == 3
+		and t_reflow.evicted_count() == 5
+		and t_zero.scrollback_len() == 0
+		and t_zero.evicted_count() == 0
+}
+
+## Wide CJK wrap padding omits synthetic trailing blank on odd-width reflow and extract_text while keeping literal spaces.
+expect {
+	t_direct = Terminal.init({ cols: 5, rows: 3, scrollback_cap: 10 }).write("中界日本".to_utf8())
+	t_reflow = Terminal.init({ cols: 10, rows: 3, scrollback_cap: 10 })
+		.write("中界日本".to_utf8())
+		.resize({ cols: 5, rows: 3 })
+	t_widened = t_reflow.resize({ cols: 10, rows: 3 })
+	t_spaced = Terminal.init({ cols: 10, rows: 3, scrollback_cap: 10 })
+		.write("中界 日本".to_utf8())
+		.resize({ cols: 5, rows: 3 })
+		.resize({ cols: 10, rows: 3 })
+	t_overwritten = t_direct.write("\u(001b)[1;5HX".to_utf8())
+	t_direct.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界日本".to_utf8()
+		and t_reflow.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界日本".to_utf8()
+		and t_widened.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界日本".to_utf8()
+		and t_spaced.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "中界 日本".to_utf8()
+		and t_overwritten.extract_text({ start_row: 0, start_col: 0, end_row: 1, end_col: 4 }) == "中界X日本".to_utf8()
 }

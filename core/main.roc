@@ -9,6 +9,7 @@ package
 		Modes,
 		Parser,
 		Row,
+		Scrollback,
 		Style,
 		Terminal,
 	]
