@@ -2331,8 +2331,8 @@ Terminal :: {
 			max_matches,
 		})
 
-	render : Terminal, { scroll_offset : U32, mode : FrameCodec.RenderMode } -> { terminal : Terminal, frame : List(U8) }
-	render = |self, { scroll_offset, mode }| {
+	render_words : Terminal, { scroll_offset : U32, mode : FrameCodec.RenderMode } -> { terminal : Terminal, words : List(U64) }
+	render_words = |self, { scroll_offset, mode }| {
 		cold = self.cold.unbox()
 		view = visible_rows_for_offset(self, scroll_offset)
 		emit_mode = if mode == FrameCodec.RenderMode.FullFrame or self.full_dirty or view.effective_offset > 0 {
@@ -2340,7 +2340,7 @@ Terminal :: {
 		} else {
 			FrameCodec.RenderMode.DirtyOnly
 		}
-		frame = FrameCodec.encode_frame({
+		words = FrameCodec.encode_frame_words({
 			cols: self.cols,
 			rows: self.rows,
 			cursor: self.cursor,
@@ -2355,12 +2355,28 @@ Terminal :: {
 			mode: emit_mode,
 		})
 		next_term = if view.effective_offset == 0 {
-			clean_grid = self.grid.map(|row| { ..row, dirty: False })
-			{ ..self, grid: clean_grid, full_dirty: False }
+			var $grid = self.grid
+			parked = { ..self, grid: [], full_dirty: False }
+			grid_n = $grid.len()
+			var $r = 0.U64
+			while $r < grid_n {
+				row = $grid.get($r) ?? crash "Terminal.render: row index out of bounds"
+				if row.dirty {
+					$grid = set_row_at($grid, { index: $r, row: { ..row, dirty: False } })
+				}
+				$r = $r + 1
+			}
+			{ ..parked, grid: $grid }
 		} else {
 			self
 		}
-		{ terminal: next_term, frame }
+		{ terminal: next_term, words }
+	}
+
+	render : Terminal, { scroll_offset : U32, mode : FrameCodec.RenderMode } -> { terminal : Terminal, frame : List(U8) }
+	render = |self, opts| {
+		res = self.render_words(opts)
+		{ terminal: res.terminal, frame: FrameCodec.unpack_words(res.words) }
 	}
 }
 

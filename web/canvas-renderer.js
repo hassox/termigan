@@ -3,6 +3,7 @@ import { MIN_FONT_SIZE, normalizeFontSize } from "./viewport-controller.js";
 
 const DEFAULT_FONT_FAMILY = "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const DEFAULT_BLINK_INTERVAL_MS = 530;
+const RGB_CACHE_LIMIT = 4096;
 const BOX_DRAWING_ARMS = new Uint8Array([
     0x11, 0x22, 0x44, 0x88, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x24, 0x18, 0x28,
     0x05, 0x06, 0x09, 0x0a, 0x50, 0x60, 0x90, 0xa0, 0x41, 0x42, 0x81, 0x82, 0x54, 0x64, 0x94, 0x58,
@@ -289,11 +290,22 @@ export class CanvasRenderer {
         this._rowCache = [];
         this._rowGraphemes = [];
         this._rowUlColors = [];
+        this._dirtyMarks = new Uint8Array(24);
+        this._rgbCache = new Map();
         this._hoveredLink = null;
-        this._lastCursor = null;
+        this._lastCursorRow = -1;
+        this._lastCursorCol = -1;
+        this._hasLastCursor = false;
+        this._lastSbValid = false;
+        this._lastSbAlt = false;
+        this._lastSbLen = -1;
+        this._lastSbOffset = -1;
+        this._lastSbRows = -1;
+        this._lastSbRev = false;
         this._focused = false;
         this._selection = null;
         this._searchHighlights = [];
+        this._searchHighlightsByRow = null;
         this._activeSearchIndex = -1;
         this._padX = 6;
         this._padY = 6;
@@ -350,6 +362,7 @@ export class CanvasRenderer {
     setTheme(theme) {
         this._theme = normalizeTheme(theme);
         this._palette256 = buildAnsi256Palette(this._theme.palette);
+        this._lastSbValid = false;
     }
 
     setBoldIsBright(enabled) {
@@ -524,6 +537,35 @@ export class CanvasRenderer {
     setSearchHighlights(matches, activeIndex = -1) {
         this._searchHighlights = Array.isArray(matches) ? matches : [];
         this._activeSearchIndex = Number.isInteger(activeIndex) ? activeIndex : -1;
+        if (this._searchHighlights.length === 0) {
+            this._searchHighlightsByRow = null;
+            return;
+        }
+        const byRow = new Map();
+        for (let i = 0; i < this._searchHighlights.length; i++) {
+            const m = this._searchHighlights[i];
+            if (!m || !Number.isFinite(m.startRow) || !Number.isFinite(m.endRow) || m.startRow > m.endRow) {
+                continue;
+            }
+            if (m.endRow - m.startRow > 4096) {
+                this._searchHighlightsByRow = null;
+                return;
+            }
+            const active = i === this._activeSearchIndex;
+            for (let r = m.startRow; r <= m.endRow; r++) {
+                let list = byRow.get(r);
+                if (!list) {
+                    list = [];
+                    byRow.set(r, list);
+                }
+                list.push({
+                    startCol: r === m.startRow ? m.startCol : 0,
+                    endCol: r === m.endRow ? m.endCol : Infinity,
+                    active,
+                });
+            }
+        }
+        this._searchHighlightsByRow = byRow;
     }
 
     resizeCanvas(cols, rows, dpr = window.devicePixelRatio || 1) {
@@ -550,6 +592,10 @@ export class CanvasRenderer {
             this._rowCache = new Array(rows);
             this._rowGraphemes = new Array(rows);
             this._rowUlColors = new Array(rows);
+            if (this._dirtyMarks.length < rows) {
+                this._dirtyMarks = new Uint8Array(rows);
+            }
+            this._lastSbValid = false;
             this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             this._ctx.fillStyle = this._lastFrameMeta && this._lastFrameMeta.reverseVideo
                 ? this._theme.foreground
@@ -612,7 +658,17 @@ export class CanvasRenderer {
             const idx = isFg && isBold && this._boldIsBright && r < 8 ? r + 8 : r;
             return this._palette256[idx] || this._theme.foreground;
         }
-        return `rgb(${r},${g},${b})`;
+        const key = (r << 16) | (g << 8) | b;
+        const cached = this._rgbCache.get(key);
+        if (cached !== undefined) {
+            return cached;
+        }
+        if (this._rgbCache.size >= RGB_CACHE_LIMIT) {
+            this._rgbCache.clear();
+        }
+        const css = `rgb(${r},${g},${b})`;
+        this._rgbCache.set(key, css);
+        return css;
     }
 
     _resolveForeground(w1, w2, attrs, reverseVideo = false) {
@@ -994,7 +1050,26 @@ export class CanvasRenderer {
         }
         flushBg();
 
-        if (this._searchHighlights.length > 0) {
+        if (this._searchHighlightsByRow) {
+            const monoRow = meta.altScreen
+                ? rowIndex
+                : (meta.evictedTotal !== undefined ? meta.evictedTotal : (meta.evictedCount || 0)) + absRow;
+            const rowMatches = this._searchHighlightsByRow.get(monoRow);
+            if (rowMatches) {
+                for (let i = 0; i < rowMatches.length; i++) {
+                    const m = rowMatches[i];
+                    const hs = Math.max(0, m.startCol);
+                    const he = Math.min(cols - 1, m.endCol);
+                    if (hs > he) {
+                        continue;
+                    }
+                    setFill(m.active ? this._theme.searchMatchActive : this._theme.searchMatch);
+                    const hx = padX + hs * cw;
+                    const hw = Math.min(rowRight - hx, Math.ceil((he - hs + 1) * cw));
+                    ctx.fillRect(hx, y, hw, ch);
+                }
+            }
+        } else if (this._searchHighlights.length > 0) {
             const monoRow = meta.altScreen
                 ? rowIndex
                 : (meta.evictedTotal !== undefined ? meta.evictedTotal : (meta.evictedCount || 0)) + absRow;
@@ -1419,6 +1494,10 @@ export class CanvasRenderer {
     }
 
     renderFrame(frame, forceRepaintAll = false) {
+        this._renderFrame(frame, forceRepaintAll, false);
+    }
+
+    _renderFrame(frame, forceRepaintAll, ignoreDirtyRows) {
         const prevMeta = this._lastFrameMeta;
         const reverseChanged = Boolean(prevMeta && Boolean(prevMeta.reverseVideo) !== Boolean(frame.reverseVideo));
         const fullPaint = forceRepaintAll || reverseChanged;
@@ -1435,67 +1514,105 @@ export class CanvasRenderer {
                 ctx.fillRect(0, bottomY, this._cssWidth, this._cssHeight - bottomY);
             }
         }
-        const rowsToRepaint = new Set();
 
-        if (this._lastCursor) {
-            rowsToRepaint.add(this._lastCursor.row);
+        const rows = frame.rows;
+        if (this._dirtyMarks.length < rows) {
+            this._dirtyMarks = new Uint8Array(rows);
         }
-        rowsToRepaint.add(frame.cursorRow);
+        const dirtyMarks = this._dirtyMarks;
+        if (!fullPaint) {
+            dirtyMarks.fill(0, 0, rows);
+            if (this._hasLastCursor && this._lastCursorRow >= 0 && this._lastCursorRow < rows) {
+                dirtyMarks[this._lastCursorRow] = 1;
+            }
+            if (frame.cursorRow >= 0 && frame.cursorRow < rows) {
+                dirtyMarks[frame.cursorRow] = 1;
+            }
+        }
 
-        const frameGraphemes = frame.graphemes && frame.graphemes.size > 0 ? frame.graphemes : null;
-        for (const r of frame.dirtyRows) {
-            this._rowCache[r.rowIndex] = r;
-            this._rowGraphemes[r.rowIndex] = frameGraphemes;
-            this._rowUlColors[r.rowIndex] = null;
-            rowsToRepaint.add(r.rowIndex);
-        }
-        if (frame.ulColors && frame.ulColors.size > 0 && frame.dirtyRows.length > 0) {
-            for (const [key, color] of frame.ulColors) {
-                const rowIdx = key >>> 16;
-                if (rowIdx >= 0 && rowIdx < frame.rows) {
-                    let map = this._rowUlColors[rowIdx];
-                    if (!map) {
-                        map = new Map();
-                        this._rowUlColors[rowIdx] = map;
+        const dirtyRows = ignoreDirtyRows ? null : frame.dirtyRows;
+        const dirtyCount = dirtyRows ? dirtyRows.length : 0;
+        if (dirtyCount > 0) {
+            const frameGraphemes = frame.graphemes && frame.graphemes.size > 0 ? frame.graphemes : null;
+            for (let i = 0; i < dirtyCount; i++) {
+                const r = dirtyRows[i];
+                const idx = r.rowIndex;
+                this._rowCache[idx] = r;
+                this._rowGraphemes[idx] = frameGraphemes;
+                this._rowUlColors[idx] = null;
+                if (!fullPaint && idx >= 0 && idx < rows) {
+                    dirtyMarks[idx] = 1;
+                }
+            }
+            if (frame.ulColors && frame.ulColors.size > 0) {
+                for (const [key, color] of frame.ulColors) {
+                    const rowIdx = key >>> 16;
+                    if (rowIdx >= 0 && rowIdx < rows) {
+                        let map = this._rowUlColors[rowIdx];
+                        if (!map) {
+                            map = new Map();
+                            this._rowUlColors[rowIdx] = map;
+                        }
+                        map.set(key & 0xffff, color);
                     }
-                    map.set(key & 0xffff, color);
                 }
             }
         }
 
-        if (fullPaint) {
-            for (let i = 0; i < frame.rows; i++) {
-                rowsToRepaint.add(i);
-            }
-        }
-
         const cursorMoved =
-            !this._lastCursor ||
-            this._lastCursor.row !== frame.cursorRow ||
-            this._lastCursor.col !== frame.cursorCol;
+            !this._hasLastCursor ||
+            this._lastCursorRow !== frame.cursorRow ||
+            this._lastCursorCol !== frame.cursorCol;
         const styleChanged =
             !prevMeta ||
             prevMeta.cursorStyle !== frame.cursorStyle ||
             prevMeta.cursorVisible !== frame.cursorVisible ||
             prevMeta.scrollOffset !== frame.scrollOffset;
-        const hasActivity = frame.dirtyRows.length > 0 || cursorMoved || styleChanged;
+        const hasActivity = dirtyCount > 0 || cursorMoved || styleChanged;
 
         this._lastFrameMeta = frame;
         this._syncBlink(frame, hasActivity);
-        for (const idx of rowsToRepaint) {
-            if (idx >= 0 && idx < frame.rows) {
+        if (fullPaint) {
+            for (let idx = 0; idx < rows; idx++) {
                 this._paintRow(idx, this._rowCache[idx], frame);
+            }
+        } else {
+            for (let idx = 0; idx < rows; idx++) {
+                if (dirtyMarks[idx] !== 0) {
+                    this._paintRow(idx, this._rowCache[idx], frame);
+                }
             }
         }
         this._paintCursor(frame);
-        this._paintScrollbar(frame);
-        this._lastCursor = { row: frame.cursorRow, col: frame.cursorCol };
+        const sbAlt = Boolean(frame.altScreen);
+        const sbRev = Boolean(frame.reverseVideo);
+        if (
+            fullPaint ||
+            resized.changed ||
+            !this._lastSbValid ||
+            this._lastSbAlt !== sbAlt ||
+            this._lastSbLen !== frame.scrollbackLen ||
+            this._lastSbOffset !== frame.scrollOffset ||
+            this._lastSbRows !== rows ||
+            this._lastSbRev !== sbRev
+        ) {
+            this._paintScrollbar(frame);
+            this._lastSbValid = true;
+            this._lastSbAlt = sbAlt;
+            this._lastSbLen = frame.scrollbackLen;
+            this._lastSbOffset = frame.scrollOffset;
+            this._lastSbRows = rows;
+            this._lastSbRev = sbRev;
+        }
+        this._lastCursorRow = frame.cursorRow;
+        this._lastCursorCol = frame.cursorCol;
+        this._hasLastCursor = true;
     }
 
     repaintCached() {
         if (!this._lastFrameMeta) {
             return;
         }
-        this.renderFrame({ ...this._lastFrameMeta, dirtyRows: [] }, true);
+        this._renderFrame(this._lastFrameMeta, true, true);
     }
 }

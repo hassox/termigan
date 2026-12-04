@@ -10,7 +10,7 @@ platform ""
 		get_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) },
 		get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8) },
 		get_title : Terminal -> { terminal : Terminal, out : List(U8) },
-		render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) },
+		render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U64) },
 		reset : Terminal -> Terminal,
 		resize : Terminal, U32, U32 -> Terminal,
 		set_default_colors : Terminal, U8, U8, U8, U8, U8, U8 -> Terminal,
@@ -33,6 +33,7 @@ platform ""
 		"roc_encode_wheel": encode_wheel_host,
 		"roc_find_text": find_text_host,
 		"roc_free_bytes": free_bytes,
+		"roc_free_words": free_words,
 		"roc_get_hyperlink": get_hyperlink_host,
 		"roc_get_prompt_marks": get_prompt_marks_host,
 		"roc_get_text": get_text_host,
@@ -62,6 +63,9 @@ alloc_bytes = |n| List.repeat(0.U8, n.to_u64())
 free_bytes : List(U8) -> U32
 free_bytes = |_bytes| 0
 
+free_words : List(U64) -> U32
+free_words = |_words| 0
+
 create_host : U32, U32, U32 -> Box(Terminal)
 create_host = |cols, rows, scrollback_cap| Box.box(create(cols, rows, scrollback_cap))
 
@@ -81,7 +85,7 @@ set_default_colors_host : Box(Terminal), U8, U8, U8, U8, U8, U8 -> Box(Terminal)
 set_default_colors_host = |state, fg_r, fg_g, fg_b, bg_r, bg_g, bg_b|
 	Box.box(set_default_colors(state.unbox(), fg_r, fg_g, fg_b, bg_r, bg_g, bg_b))
 
-render_host : Box(Terminal), U32, U8 -> { out : List(U8), state : Box(Terminal) }
+render_host : Box(Terminal), U32, U8 -> { out : List(U64), state : Box(Terminal) }
 render_host = |state, offset, force_full| {
 	res = render(state.unbox(), offset, force_full)
 	{ out: res.out, state: Box.box(res.terminal) }

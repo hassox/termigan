@@ -43,11 +43,11 @@ set_default_colors : Terminal, U8, U8, U8, U8, U8, U8 -> Terminal
 set_default_colors = |term, fg_r, fg_g, fg_b, bg_r, bg_g, bg_b|
 	term.set_default_colors({ fg_r, fg_g, fg_b, bg_r, bg_g, bg_b })
 
-render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) }
+render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U64) }
 render = |term, scroll_offset, force_full| {
 	mode = if (force_full != 0) FrameCodec.RenderMode.FullFrame else FrameCodec.RenderMode.DirtyOnly
-	rendered = term.render({ scroll_offset, mode })
-	{ terminal: rendered.terminal, out: rendered.frame }
+	rendered = term.render_words({ scroll_offset, mode })
+	{ terminal: rendered.terminal, out: rendered.words }
 }
 
 encode_key : Terminal, List(U8), U8 -> { terminal : Terminal, out : List(U8) }

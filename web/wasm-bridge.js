@@ -2,6 +2,7 @@ import { MAX_COLS, MAX_ROWS, clampDimension } from "./viewport-controller.js";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+const EMPTY_BYTES = new Uint8Array(0);
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 4;
 
 const moduleCache = new Map();
@@ -314,13 +315,25 @@ export class WasmTerminalEngine {
     _readAndFreeOut(len) {
         if (len === 0) {
             this._exports.term_out_free();
-            return new Uint8Array(0);
+            return EMPTY_BYTES;
         }
         const ptr = this._exports.term_out_ptr();
         const copy = new Uint8Array(len);
         copy.set(new Uint8Array(this._exports.memory.buffer, ptr, len));
         this._exports.term_out_free();
         return copy;
+    }
+
+    _withOutView(len, fn) {
+        try {
+            if (len === 0) {
+                return fn(EMPTY_BYTES);
+            }
+            const ptr = this._exports.term_out_ptr();
+            return fn(new Uint8Array(this._exports.memory.buffer, ptr, len));
+        } finally {
+            this._exports.term_out_free();
+        }
     }
 
     write(data) {
@@ -372,8 +385,7 @@ export class WasmTerminalEngine {
             return null;
         }
         const len = this._exports.term_render(this._handle, scrollOffset >>> 0, forceFull ? 1 : 0);
-        const bytes = this._readAndFreeOut(len);
-        return decodeFrame(bytes);
+        return this._withOutView(len, decodeFrame);
     }
 
     encodeKey(keySpec) {
@@ -424,7 +436,7 @@ export class WasmTerminalEngine {
 
     takeReplies() {
         if (this._disposed) {
-            return new Uint8Array(0);
+            return EMPTY_BYTES;
         }
         const outLen = this._exports.term_take_replies(this._handle);
         return this._readAndFreeOut(outLen);
@@ -435,8 +447,11 @@ export class WasmTerminalEngine {
             return "";
         }
         const outLen = this._exports.term_get_title(this._handle);
-        const bytes = this._readAndFreeOut(outLen);
-        return textDecoder.decode(bytes);
+        if (outLen === 0) {
+            this._exports.term_out_free();
+            return "";
+        }
+        return this._withOutView(outLen, (bytes) => textDecoder.decode(bytes));
     }
 
     getText(startAbsRow, startCol, endAbsRow, endCol) {
@@ -450,8 +465,11 @@ export class WasmTerminalEngine {
             endAbsRow >>> 0,
             endCol >>> 0,
         );
-        const bytes = this._readAndFreeOut(outLen);
-        return textDecoder.decode(bytes);
+        if (outLen === 0) {
+            this._exports.term_out_free();
+            return "";
+        }
+        return this._withOutView(outLen, (bytes) => textDecoder.decode(bytes));
     }
 
     getHyperlinkAt(absRow, col) {
@@ -459,18 +477,20 @@ export class WasmTerminalEngine {
             return null;
         }
         const outLen = this._exports.term_get_hyperlink(this._handle, absRow >>> 0, col >>> 0);
-        const bytes = this._readAndFreeOut(outLen);
-        if (bytes.byteLength === 0) {
+        if (outLen === 0) {
+            this._exports.term_out_free();
             return null;
         }
-        const sep = bytes.indexOf(0);
-        if (sep < 0) {
-            return null;
-        }
-        return {
-            id: textDecoder.decode(bytes.subarray(0, sep)),
-            url: textDecoder.decode(bytes.subarray(sep + 1)),
-        };
+        return this._withOutView(outLen, (bytes) => {
+            const sep = bytes.indexOf(0);
+            if (sep < 0) {
+                return null;
+            }
+            return {
+                id: textDecoder.decode(bytes.subarray(0, sep)),
+                url: textDecoder.decode(bytes.subarray(sep + 1)),
+            };
+        });
     }
 
     takeClipboardWrites() {
@@ -478,35 +498,37 @@ export class WasmTerminalEngine {
             return [];
         }
         const outLen = this._exports.term_take_osc52(this._handle);
-        const bytes = this._readAndFreeOut(outLen);
-        if (bytes.byteLength < 4) {
+        if (outLen <= 4) {
+            this._exports.term_out_free();
             return [];
         }
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const count = view.getUint32(0, true);
-        const out = [];
-        let offset = 4;
-        for (let i = 0; i < count; i++) {
-            if (offset + 2 > bytes.byteLength) {
-                break;
+        return this._withOutView(outLen, (bytes) => {
+            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            const count = view.getUint32(0, true);
+            const out = [];
+            let offset = 4;
+            for (let i = 0; i < count; i++) {
+                if (offset + 2 > bytes.byteLength) {
+                    break;
+                }
+                const selLen = view.getUint16(offset, true);
+                offset += 2;
+                if (offset + selLen + 4 > bytes.byteLength) {
+                    break;
+                }
+                const selection = textDecoder.decode(bytes.subarray(offset, offset + selLen));
+                offset += selLen;
+                const textLen = view.getUint32(offset, true);
+                offset += 4;
+                if (offset + textLen > bytes.byteLength) {
+                    break;
+                }
+                const text = textDecoder.decode(bytes.subarray(offset, offset + textLen));
+                offset += textLen;
+                out.push({ selection, text });
             }
-            const selLen = view.getUint16(offset, true);
-            offset += 2;
-            if (offset + selLen + 4 > bytes.byteLength) {
-                break;
-            }
-            const selection = textDecoder.decode(bytes.subarray(offset, offset + selLen));
-            offset += selLen;
-            const textLen = view.getUint32(offset, true);
-            offset += 4;
-            if (offset + textLen > bytes.byteLength) {
-                break;
-            }
-            const text = textDecoder.decode(bytes.subarray(offset, offset + textLen));
-            offset += textLen;
-            out.push({ selection, text });
-        }
-        return out;
+            return out;
+        });
     }
 
     getPromptMarks() {
@@ -514,7 +536,11 @@ export class WasmTerminalEngine {
             return [];
         }
         const outLen = this._exports.term_get_prompt_marks(this._handle);
-        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
+        if (outLen <= 4) {
+            this._exports.term_out_free();
+            return [];
+        }
+        return this._withOutView(outLen, decodePromptMarksBytes);
     }
 
     takePromptMarks() {
@@ -522,7 +548,11 @@ export class WasmTerminalEngine {
             return [];
         }
         const outLen = this._exports.term_take_prompt_marks(this._handle);
-        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
+        if (outLen <= 4) {
+            this._exports.term_out_free();
+            return [];
+        }
+        return this._withOutView(outLen, decodePromptMarksBytes);
     }
 
     findText(query, { caseSensitive = false, maxMatches = 1000 } = {}) {
@@ -541,32 +571,34 @@ export class WasmTerminalEngine {
         const len = this._stageBytes(queryBytes);
         const flags = caseSensitive ? 1 : 0;
         const outLen = this._exports.term_find_text(this._handle, len, flags, limit >>> 0);
-        const bytes = this._readAndFreeOut(outLen);
-        if (bytes.byteLength < 4) {
+        if (outLen <= 4) {
+            this._exports.term_out_free();
             return [];
         }
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const count = view.getUint32(0, true);
-        const matches = [];
-        for (let i = 0; i < count; i++) {
-            const off = 4 + i * 24;
-            if (off + 24 > bytes.byteLength) {
-                break;
+        return this._withOutView(outLen, (bytes) => {
+            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            const count = view.getUint32(0, true);
+            const matches = [];
+            for (let i = 0; i < count; i++) {
+                const off = 4 + i * 24;
+                if (off + 24 > bytes.byteLength) {
+                    break;
+                }
+                const startRowLo = view.getUint32(off, true);
+                const startRowHi = view.getUint32(off + 4, true);
+                const startCol = view.getUint32(off + 8, true);
+                const endRowLo = view.getUint32(off + 12, true);
+                const endRowHi = view.getUint32(off + 16, true);
+                const endCol = view.getUint32(off + 20, true);
+                matches.push({
+                    startRow: startRowHi * 0x100000000 + startRowLo,
+                    startCol,
+                    endRow: endRowHi * 0x100000000 + endRowLo,
+                    endCol,
+                });
             }
-            const startRowLo = view.getUint32(off, true);
-            const startRowHi = view.getUint32(off + 4, true);
-            const startCol = view.getUint32(off + 8, true);
-            const endRowLo = view.getUint32(off + 12, true);
-            const endRowHi = view.getUint32(off + 16, true);
-            const endCol = view.getUint32(off + 20, true);
-            matches.push({
-                startRow: startRowHi * 0x100000000 + startRowLo,
-                startCol,
-                endRow: endRowHi * 0x100000000 + endRowLo,
-                endCol,
-            });
-        }
-        return matches;
+            return matches;
+        });
     }
 
     liveBytes() {

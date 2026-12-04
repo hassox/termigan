@@ -86,7 +86,8 @@ generate_header : Types -> Try(Str, [MissingSymbol(Str), UnexpectedRecord(Str), 
 generate_header = |types| {
 	list_info = find_provided_return(types, "roc_alloc_bytes")?
 	box_info = find_provided_return(types, "roc_create")?
-	rec_info = find_provided_return(types, "roc_render")?
+	rec_info = find_provided_return(types, "roc_take_replies")?
+	render_info = find_provided_return(types, "roc_render")?
 
 	var $struct_fields = []
 	var $field_asserts = []
@@ -102,6 +103,19 @@ generate_header = |types| {
 			)
 		}
 	}
+	if render_info.layout.size32 != rec_info.layout.size32 or render_info.layout.alignment32 != rec_info.layout.alignment32 {
+		return Err(UnexpectedRecord("roc_render"))
+	}
+	for field in AbiLayout.record_fields(render_info.layout) {
+		if !field.is_padding {
+			$field_asserts = $field_asserts.append(
+				"_Static_assert(offsetof(StateAndBytes, ${field.name}) == ${field.offset32.to_str()}u, \"roc_render.${field.name} offset\");",
+			)
+			$field_asserts = $field_asserts.append(
+				"_Static_assert(sizeof(((StateAndBytes *)0)->${field.name}) == ${field.size32.to_str()}u, \"roc_render.${field.name} size\");",
+			)
+		}
+	}
 
 	var $externs = []
 	for entry in types.provides_entries {
@@ -109,7 +123,7 @@ generate_header = |types| {
 			ProvidedProcedure(proc) => {
 				match type_info(types, proc.ret).repr {
 					RocRecord(_) =>
-						if proc.ret != rec_info.id {
+						if proc.ret != rec_info.id and proc.ret != render_info.id {
 							return Err(UnexpectedRecord(entry.ffi_symbol))
 						}
 					_ => {}
