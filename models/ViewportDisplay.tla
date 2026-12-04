@@ -275,6 +275,37 @@ Refit ==
        ELSE UNCHANGED <<onResizeCount, lastResizeMode, lastResizeSource>>
     /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, scrollbackLen, scrollOffset, lastWheelScreen, lastWheelMouseActive, lastWheelShift, lastWheelChangedOffset, lastWheelForwarded, postDisposeMutation, reconnectCount>>
 
+TouchScroll ==
+    /\ ~disposed
+    /\ \E dir \in {"up", "down"} :
+        LET forward == (activeScreen = "alt") \/ mouseActive
+            nextOffset == IF dir = "up"
+                          THEN Min(scrollOffset + 1, scrollbackLen)
+                          ELSE IF scrollOffset > 0 THEN scrollOffset - 1 ELSE 0
+        IN
+        /\ lastWheelScreen' = activeScreen
+        /\ lastWheelMouseActive' = mouseActive
+        /\ lastWheelShift' = FALSE
+        /\ lastWheelForwarded' = forward
+        /\ IF ~forward
+           THEN /\ scrollOffset' = nextOffset
+                /\ lastWheelChangedOffset' = (nextOffset /= scrollOffset)
+           ELSE /\ UNCHANGED scrollOffset
+                /\ lastWheelChangedOffset' = FALSE
+        /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, rowCacheValid, forceFull, scrollbackLen, onResizeCount, lastResizeMode, lastResizeSource, postDisposeMutation, reconnectCount>>
+
+DragAutoScroll ==
+    /\ ~disposed
+    /\ activeScreen = "normal"
+    /\ \E dir \in {"up", "down"} :
+        LET nextOffset == IF dir = "up"
+                          THEN Min(scrollOffset + 1, scrollbackLen)
+                          ELSE IF scrollOffset > 0 THEN scrollOffset - 1 ELSE 0
+        IN
+        /\ scrollOffset' = nextOffset
+        /\ forceFull' = IF nextOffset /= scrollOffset THEN TRUE ELSE forceFull
+        /\ UNCHANGED <<sizeMode, expanded, disposed, activeScreen, mouseActive, remoteCols, remoteRows, baseFont, minFont, themeSynced, fontCacheValid, rowCacheValid, scrollbackLen, onResizeCount, lastResizeMode, lastResizeSource, lastWheelScreen, lastWheelMouseActive, lastWheelShift, lastWheelChangedOffset, lastWheelForwarded, postDisposeMutation, reconnectCount>>
+
 SwitchScreen ==
     /\ ~disposed
     /\ activeScreen' = IF activeScreen = "normal" THEN "alt" ELSE "normal"
@@ -305,6 +336,8 @@ Next ==
     \/ ScrollToBottom
     \/ ProgrammaticScroll
     \/ Refit
+    \/ TouchScroll
+    \/ DragAutoScroll
     \/ SwitchScreen
     \/ ToggleMouseActive
 

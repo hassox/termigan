@@ -525,6 +525,50 @@ export class WasmTerminalEngine {
         return decodePromptMarksBytes(this._readAndFreeOut(outLen));
     }
 
+    findText(query, { caseSensitive = false, maxMatches = 1000 } = {}) {
+        if (this._disposed || typeof query !== "string" || query.length === 0) {
+            return [];
+        }
+        const numLimit = Number(maxMatches);
+        if (!Number.isFinite(numLimit) || numLimit <= 0) {
+            return [];
+        }
+        const limit = Math.min(4096, Math.trunc(numLimit));
+        const queryBytes = textEncoder.encode(query);
+        if (queryBytes.byteLength === 0 || queryBytes.byteLength > 256) {
+            return [];
+        }
+        const len = this._stageBytes(queryBytes);
+        const flags = caseSensitive ? 1 : 0;
+        const outLen = this._exports.term_find_text(this._handle, len, flags, limit >>> 0);
+        const bytes = this._readAndFreeOut(outLen);
+        if (bytes.byteLength < 4) {
+            return [];
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const count = view.getUint32(0, true);
+        const matches = [];
+        for (let i = 0; i < count; i++) {
+            const off = 4 + i * 24;
+            if (off + 24 > bytes.byteLength) {
+                break;
+            }
+            const startRowLo = view.getUint32(off, true);
+            const startRowHi = view.getUint32(off + 4, true);
+            const startCol = view.getUint32(off + 8, true);
+            const endRowLo = view.getUint32(off + 12, true);
+            const endRowHi = view.getUint32(off + 16, true);
+            const endCol = view.getUint32(off + 20, true);
+            matches.push({
+                startRow: startRowHi * 0x100000000 + startRowLo,
+                startCol,
+                endRow: endRowHi * 0x100000000 + endRowLo,
+                endCol,
+            });
+        }
+        return matches;
+    }
+
     liveBytes() {
         return this._exports.term_live_bytes();
     }

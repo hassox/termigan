@@ -7,6 +7,13 @@ export { attachPtySocket } from "./pty-socket.js";
 const textEncoder = new TextEncoder();
 const DEFAULT_WASM_URL = new URL("../dist/termigan.wasm", import.meta.url);
 const SYNC_OUTPUT_TIMEOUT_MS = 200;
+const AUTO_SCROLL_INTERVAL_MS = 50;
+const AUTO_SCROLL_MAX_LINES = 4;
+const TOUCH_TAP_SLOP_PX = 8;
+const SR_FLUSH_DELAY_MS = 100;
+const SR_MAX_LINES = 64;
+const SR_MAX_CHARS = 4096;
+const MAX_SEARCH_HIGHLIGHTS = 4096;
 const NON_ASCII_WORD_RE = /[\p{L}\p{N}]/u;
 const OBSERVED_ATTRIBUTES = Object.freeze([
     "cols",
@@ -81,6 +88,55 @@ function shiftSelectionForEviction(sel, evictedDelta, normalize) {
         endCol: eCol,
         dragged: sel.dragged,
     };
+}
+
+function extractRowPlainText(row, rowGraphemes) {
+    if (!row || row.cols === 0) {
+        return "";
+    }
+    let out = "";
+    for (let c = 0; c < row.cols; c++) {
+        const cell = readCell(row, c);
+        if (!cell || cell.width === 0) {
+            continue;
+        }
+        if ((cell.cp & 0x80000000) !== 0) {
+            out += (rowGraphemes && rowGraphemes.get(cell.cp & 0x7fffffff)) || "";
+        } else if (cell.cp >= 32 && cell.cp <= 0x10ffff) {
+            out += String.fromCodePoint(cell.cp);
+        }
+    }
+    return out.trimEnd();
+}
+
+function normalizeSearchHighlights(matches) {
+    if (!Array.isArray(matches) || matches.length === 0) {
+        return [];
+    }
+    const count = Math.min(matches.length, MAX_SEARCH_HIGHLIGHTS);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+        const m = matches[i];
+        if (!m || typeof m !== "object") {
+            continue;
+        }
+        let sRow = Number(m.startRow);
+        let sCol = Number(m.startCol);
+        let eRow = Number(m.endRow);
+        let eCol = Number(m.endCol);
+        if (!Number.isFinite(sRow) || !Number.isFinite(sCol) || !Number.isFinite(eRow) || !Number.isFinite(eCol)) {
+            continue;
+        }
+        sRow = Math.max(0, Math.trunc(sRow));
+        sCol = Math.max(0, Math.trunc(sCol));
+        eRow = Math.max(0, Math.trunc(eRow));
+        eCol = Math.max(0, Math.trunc(eCol));
+        if (sRow > eRow || (sRow === eRow && sCol > eCol)) {
+            [sRow, sCol, eRow, eCol] = [eRow, eCol, sRow, sCol];
+        }
+        out.push({ startRow: sRow, startCol: sCol, endRow: eRow, endCol: eCol });
+    }
+    return out;
 }
 
 function clampNonNegU32(value) {
@@ -225,6 +281,7 @@ export async function createTermiganViewer(container, options = {}) {
     let currentRows = initialRows;
     let lastFrame = null;
     let lastEvictedCount = null;
+    let evictedTotal = 0;
     let visibleRows = new Array(initialRows);
     let visibleRowGraphemes = new Array(initialRows);
     let hoveredLink = null;
@@ -232,6 +289,22 @@ export async function createTermiganViewer(container, options = {}) {
     let lastPointerClientX = 0;
     let lastPointerClientY = 0;
     let draggingScrollbar = false;
+    let autoScrollTimer = 0;
+    let autoScrollDir = 0;
+    let autoScrollSpeed = 1;
+    let lastDragClientX = 0;
+    let touchId = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLastY = 0;
+    let touchAccumY = 0;
+    let touchMoved = false;
+    let touchScrolled = false;
+    let screenReaderEnabled = false;
+    let srRegion = null;
+    let srTimer = null;
+    let srPendingLines = [];
+    let srLastRows = [];
     let mouseButtonDown = -1;
     let lastMotionKey = null;
     let lastDpr = window.devicePixelRatio || 1;
@@ -429,8 +502,164 @@ export async function createTermiganViewer(container, options = {}) {
         repaintCached();
     }
 
+    function stopAutoScroll() {
+        if (autoScrollTimer !== 0) {
+            clearInterval(autoScrollTimer);
+            autoScrollTimer = 0;
+        }
+        autoScrollDir = 0;
+    }
+
+    function runAutoScrollTick() {
+        if (disposed || !selecting || !selection || isAltScreen() || autoScrollDir === 0) {
+            stopAutoScroll();
+            return;
+        }
+        if (!viewport.scrollLines(autoScrollDir * autoScrollSpeed)) {
+            return;
+        }
+        emitScrollIfChanged();
+        const edgeVisRow = autoScrollDir < 0 ? 0 : Math.max(0, currentRows - 1);
+        const cell = renderer.clientToCell(lastDragClientX, 0);
+        const absRow = viewport.scrollbackLen - viewport.scrollOffset + edgeVisRow;
+        if (absRow !== selection.endAbsRow || cell.col !== selection.endCol || !selection.dragged) {
+            selection.endAbsRow = absRow;
+            selection.endCol = cell.col;
+            selection.dragged = true;
+            renderer.setSelection(selection);
+            emitSelectionIfChanged();
+        }
+        scheduleRender(true);
+    }
+
+    function updateAutoScroll(clientX, clientY) {
+        if (disposed || !selecting || !selection || isAltScreen()) {
+            stopAutoScroll();
+            return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        if (rect.height <= 0) {
+            stopAutoScroll();
+            return;
+        }
+        const bottom = rect.bottom !== undefined ? rect.bottom : rect.top + rect.height;
+        const ch = Math.max(1, renderer.metrics.cellHeight);
+        let dir = 0;
+        let dist = 0;
+        if (clientY < rect.top) {
+            dir = -1;
+            dist = rect.top - clientY;
+        } else if (clientY > bottom) {
+            dir = 1;
+            dist = clientY - bottom;
+        }
+        if (dir === 0) {
+            stopAutoScroll();
+            return;
+        }
+        lastDragClientX = clientX;
+        autoScrollDir = dir;
+        autoScrollSpeed = Math.min(AUTO_SCROLL_MAX_LINES, Math.max(1, Math.ceil(dist / ch)));
+        if (autoScrollTimer === 0) {
+            autoScrollTimer = setInterval(runAutoScrollTick, AUTO_SCROLL_INTERVAL_MS);
+        }
+    }
+
+    function clearSrTimer() {
+        if (srTimer !== null) {
+            clearTimeout(srTimer);
+            srTimer = null;
+        }
+    }
+
+    function flushSrQueue() {
+        srTimer = null;
+        if (disposed || !screenReaderEnabled || !srRegion || srPendingLines.length === 0) {
+            srPendingLines = [];
+            return;
+        }
+        let joined = srPendingLines.join("\n");
+        if (joined.length > SR_MAX_CHARS) {
+            joined = joined.slice(joined.length - SR_MAX_CHARS);
+        }
+        srRegion.textContent = joined;
+        srPendingLines = [];
+    }
+
+    function enqueueSrFrame(frame) {
+        if (!screenReaderEnabled || !srRegion || frame.dirtyRows.length === 0) {
+            return;
+        }
+        if (srLastRows.length !== frame.rows) {
+            srLastRows = new Array(frame.rows).fill("");
+        }
+        const frameGraphemes = frame.graphemes && frame.graphemes.size > 0 ? frame.graphemes : null;
+        let added = false;
+        for (const row of frame.dirtyRows) {
+            const idx = row.rowIndex;
+            if (idx < 0 || idx >= frame.rows) {
+                continue;
+            }
+            const text = extractRowPlainText(row, frameGraphemes);
+            if (text === srLastRows[idx]) {
+                continue;
+            }
+            srLastRows[idx] = text;
+            if (text.length > 0) {
+                srPendingLines.push(text);
+                added = true;
+            }
+        }
+        if (srPendingLines.length > SR_MAX_LINES) {
+            srPendingLines = srPendingLines.slice(srPendingLines.length - SR_MAX_LINES);
+        }
+        if (added && srTimer === null) {
+            srTimer = setTimeout(flushSrQueue, SR_FLUSH_DELAY_MS);
+        }
+    }
+
+    function applyScreenReaderMode(enabled) {
+        const next = Boolean(enabled);
+        if (next === screenReaderEnabled) {
+            return;
+        }
+        screenReaderEnabled = next;
+        if (next) {
+            const region = document.createElement("div");
+            region.className = "termigan-sr-live";
+            region.setAttribute("role", "region");
+            region.setAttribute("aria-label", "Terminal output");
+            region.setAttribute("aria-live", "polite");
+            region.setAttribute("aria-atomic", "false");
+            region.style.position = "absolute";
+            region.style.width = "1px";
+            region.style.height = "1px";
+            region.style.overflow = "hidden";
+            region.style.clip = "rect(0 0 0 0)";
+            region.style.clipPath = "inset(50%)";
+            region.style.whiteSpace = "pre";
+            region.style.border = "0";
+            region.style.padding = "0";
+            region.style.margin = "-1px";
+            region.style.pointerEvents = "none";
+            root.appendChild(region);
+            srRegion = region;
+            srPendingLines = [];
+            srLastRows = new Array(currentRows).fill("");
+        } else {
+            clearSrTimer();
+            srPendingLines = [];
+            srLastRows = [];
+            if (srRegion) {
+                srRegion.remove();
+                srRegion = null;
+            }
+        }
+    }
+
     function clearSelection() {
         selecting = false;
+        stopAutoScroll();
         if (!selection) {
             emitSelectionIfChanged();
             return;
@@ -445,21 +674,30 @@ export async function createTermiganViewer(container, options = {}) {
         if (prevAltScreen !== null && prevAltScreen !== frame.altScreen) {
             const hadSelection = selection !== null;
             selecting = false;
+            stopAutoScroll();
             selection = null;
             renderer.setSelection(null);
-            lastEvictedCount = frame.altScreen ? null : frame.evictedCount;
+            if (!frame.altScreen) {
+                if (lastEvictedCount !== null) {
+                    evictedTotal += (frame.evictedCount - lastEvictedCount) >>> 0;
+                } else {
+                    evictedTotal = frame.evictedCount;
+                }
+                lastEvictedCount = frame.evictedCount;
+            }
             return hadSelection;
         }
         if (frame.altScreen) {
-            lastEvictedCount = null;
             return false;
         }
         if (lastEvictedCount === null) {
             lastEvictedCount = frame.evictedCount;
+            evictedTotal = frame.evictedCount;
             return false;
         }
         const evictedDelta = (frame.evictedCount - lastEvictedCount) >>> 0;
         lastEvictedCount = frame.evictedCount;
+        evictedTotal += evictedDelta;
         if (prevScrollbackLen - frame.scrollbackLen > evictedDelta) {
             const hadSelection = selection !== null;
             selecting = false;
@@ -559,7 +797,6 @@ export async function createTermiganViewer(container, options = {}) {
             engine.resize(currentCols, currentRows);
             visibleRows = new Array(currentRows);
             visibleRowGraphemes = new Array(currentRows);
-            lastEvictedCount = null;
             clearHoveredLink(false);
             clearSelection();
         }
@@ -674,14 +911,16 @@ export async function createTermiganViewer(container, options = {}) {
                 visibleRowGraphemes[row.rowIndex] = frameGraphemes;
             }
         }
-        lastFrame = frame;
-        renderer.renderFrame(frame, needFull || frame.scrollOffset > 0 || selectionChanged);
+        const frameWithEvicted = { ...frame, evictedTotal };
+        lastFrame = frameWithEvicted;
+        renderer.renderFrame(frameWithEvicted, needFull || frame.scrollOffset > 0 || selectionChanged);
         positionTextareaAtCursor(frame);
         forceFull = false;
         emitScrollIfChanged();
         if (selectionChanged) {
             emitSelectionIfChanged();
         }
+        enqueueSrFrame(frame);
         emitFrameEvents(frame);
     }
 
@@ -1072,6 +1311,7 @@ export async function createTermiganViewer(container, options = {}) {
                 repaintCached();
                 emitSelectionIfChanged();
             }
+            updateAutoScroll(event.clientX, event.clientY);
             return;
         }
         if (lastFrame && lastFrame.mouseMode === 3 && !event.shiftKey && isPointInCanvas(event.clientX, event.clientY)) {
@@ -1104,6 +1344,7 @@ export async function createTermiganViewer(container, options = {}) {
         }
         if (selecting) {
             selecting = false;
+            stopAutoScroll();
             if (selection && !selection.dragged) {
                 clearSelection();
             }
@@ -1124,7 +1365,112 @@ export async function createTermiganViewer(container, options = {}) {
     }
 
     function onWindowBlur() {
+        stopAutoScroll();
         clearHoveredLink();
+    }
+
+    function resetTouchTracking() {
+        touchId = null;
+        touchAccumY = 0;
+        touchMoved = false;
+        touchScrolled = false;
+    }
+
+    function findTouch(list, id) {
+        if (!list) {
+            return null;
+        }
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].identifier === id) {
+                return list[i];
+            }
+        }
+        return null;
+    }
+
+    function onTouchStart(event) {
+        if (disposed || !event.touches || event.touches.length !== 1) {
+            resetTouchTracking();
+            return;
+        }
+        const t = event.touches[0];
+        touchId = t.identifier;
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        touchLastY = t.clientY;
+        touchAccumY = 0;
+        touchMoved = false;
+        touchScrolled = false;
+    }
+
+    function onTouchMove(event) {
+        if (disposed || touchId === null) {
+            return;
+        }
+        if (!event.touches || event.touches.length !== 1) {
+            resetTouchTracking();
+            return;
+        }
+        const t = findTouch(event.touches, touchId);
+        if (!t) {
+            return;
+        }
+        if (
+            Math.abs(t.clientX - touchStartX) >= TOUCH_TAP_SLOP_PX ||
+            Math.abs(t.clientY - touchStartY) >= TOUCH_TAP_SLOP_PX
+        ) {
+            touchMoved = true;
+        }
+        const dy = touchLastY - t.clientY;
+        touchLastY = t.clientY;
+        touchAccumY += dy;
+        const ch = Math.max(1, renderer.metrics.cellHeight);
+        const lines = Math.trunc(touchAccumY / ch);
+        if (lines === 0) {
+            return;
+        }
+        touchAccumY -= lines * ch;
+        touchScrolled = true;
+        if (typeof event.preventDefault === "function") {
+            event.preventDefault();
+        }
+        const altScreen = isAltScreen();
+        const mouseActive = Boolean(lastFrame && lastFrame.mouseActive);
+        const outcome = viewport.handleWheel(lines, altScreen, mouseActive, false);
+        if (outcome.handledAsNormalScroll) {
+            if (outcome.changed) {
+                emitScrollIfChanged();
+                scheduleRender(true);
+            }
+        } else if (outcome.forwardWheelLines !== 0) {
+            const cell = renderer.clientToCell(t.clientX, t.clientY);
+            const bytes = engine.encodeWheel(outcome.forwardWheelLines, cell.col, cell.row);
+            if (bytes.byteLength > 0) {
+                emit("input", bytes);
+            }
+        }
+    }
+
+    function onTouchEnd(event) {
+        if (disposed || touchId === null) {
+            resetTouchTracking();
+            return;
+        }
+        const ended = findTouch(event.changedTouches, touchId);
+        if (!ended) {
+            return;
+        }
+        const dx = Math.abs(ended.clientX - touchStartX);
+        const dy = Math.abs(ended.clientY - touchStartY);
+        const isTap = !touchScrolled && !touchMoved && dx < TOUCH_TAP_SLOP_PX && dy < TOUCH_TAP_SLOP_PX;
+        resetTouchTracking();
+        if (isTap) {
+            textarea.focus({ preventScroll: true });
+        }
+    }
+
+    function onTouchCancel() {
+        resetTouchTracking();
     }
 
     function onContextMenu(event) {
@@ -1269,12 +1615,20 @@ export async function createTermiganViewer(container, options = {}) {
     root.addEventListener("mousedown", onMouseDown);
     root.addEventListener("mouseleave", onMouseLeave);
     root.addEventListener("contextmenu", onContextMenu);
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchmove", onTouchMove, { passive: false });
+    root.addEventListener("touchend", onTouchEnd);
+    root.addEventListener("touchcancel", onTouchCancel);
     window.addEventListener("mousemove", onWindowMouseMove);
     window.addEventListener("mouseup", onWindowMouseUp);
     window.addEventListener("resize", onWindowResize);
     window.addEventListener("keydown", onWindowModifierChange);
     window.addEventListener("keyup", onWindowModifierChange);
     window.addEventListener("blur", onWindowBlur);
+
+    if (options.screenReaderMode) {
+        applyScreenReaderMode(true);
+    }
 
     syncLayout();
     flushRender();
@@ -1308,8 +1662,17 @@ export async function createTermiganViewer(container, options = {}) {
             lastMotionKey = null;
             lastBellSeq = 0;
             lastEvictedCount = 0;
+            evictedTotal = 0;
             visibleRows = new Array(currentRows);
             visibleRowGraphemes = new Array(currentRows);
+            renderer.setSearchHighlights([], -1);
+            clearSrTimer();
+            srPendingLines = [];
+            srLastRows = screenReaderEnabled ? new Array(currentRows).fill("") : [];
+            if (srRegion) {
+                srRegion.textContent = "";
+            }
+            stopAutoScroll();
             clearHoveredLink(false);
             clearSyncOutputTimer();
             syncTimedOut = false;
@@ -1464,6 +1827,12 @@ export async function createTermiganViewer(container, options = {}) {
                 scheduleRender(true);
             }
         },
+        setScreenReaderMode(enabled) {
+            if (disposed) {
+                return;
+            }
+            applyScreenReaderMode(enabled);
+        },
         setKeyInterceptor(fn) {
             input.setKeyInterceptor(fn);
         },
@@ -1598,6 +1967,26 @@ export async function createTermiganViewer(container, options = {}) {
             }
             clearSelection();
         },
+        findText(query, searchOptions) {
+            if (disposed) {
+                return [];
+            }
+            return engine.findText(query, searchOptions);
+        },
+        setSearchHighlights(matches, activeIndex = -1) {
+            if (disposed) {
+                return;
+            }
+            renderer.setSearchHighlights(normalizeSearchHighlights(matches), activeIndex);
+            repaintCached();
+        },
+        clearSearchHighlights() {
+            if (disposed) {
+                return;
+            }
+            renderer.setSearchHighlights([], -1);
+            repaintCached();
+        },
         getSelectedText() {
             return getSelectedText();
         },
@@ -1644,13 +2033,21 @@ export async function createTermiganViewer(container, options = {}) {
             root.removeEventListener("mousedown", onMouseDown);
             root.removeEventListener("mouseleave", onMouseLeave);
             root.removeEventListener("contextmenu", onContextMenu);
+            root.removeEventListener("touchstart", onTouchStart);
+            root.removeEventListener("touchmove", onTouchMove);
+            root.removeEventListener("touchend", onTouchEnd);
+            root.removeEventListener("touchcancel", onTouchCancel);
             window.removeEventListener("mousemove", onWindowMouseMove);
             window.removeEventListener("mouseup", onWindowMouseUp);
             window.removeEventListener("resize", onWindowResize);
             window.removeEventListener("keydown", onWindowModifierChange);
             window.removeEventListener("keyup", onWindowModifierChange);
             window.removeEventListener("blur", onWindowBlur);
+            stopAutoScroll();
+            resetTouchTracking();
+            applyScreenReaderMode(false);
             hoveredLink = null;
+            renderer.setSearchHighlights([], -1);
             renderer.dispose();
             engine.dispose();
             root.remove();

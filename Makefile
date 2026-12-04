@@ -65,6 +65,7 @@ test-wasm: build
 	@node tests/wave1-kitty-keys.test.mjs
 	@node tests/wave2-unicode-vt.test.mjs
 	@node tests/wave2-osc.test.mjs
+	@node tests/wave4-search.test.mjs
 	@node tests/fuzz-wasm.test.mjs
 
 test-unit:
@@ -78,6 +79,7 @@ test-unit:
 	@node tests/wave2-box-cursor.test.mjs
 	@node tests/wave2-web-integration.test.mjs
 	@node tests/wave3-host-apis.test.mjs
+	@node tests/wave4-touch-a11y.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs

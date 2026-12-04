@@ -72,6 +72,16 @@ Focus ==
     /\ lastQueryReply' = 0
     /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
 
+TapToFocus ==
+    /\ focusState = "unfocused"
+    /\ focusState' = "focused"
+    /\ lastEvent' = "focus"
+    /\ lastPrevented' = FALSE
+    /\ lastEmitted' = FALSE
+    /\ lastKeyProtocol' = "none"
+    /\ lastQueryReply' = 0
+    /\ UNCHANGED <<bracketedPaste, appCursorKeys, hasSelection, mouseMode, mouseButtonDown, lastMotionKey, activeScreen, kittyNormal, kittyAlt, modifyOtherKeys, lastPasteBracketed, lastPasteSanitized, lastPastePayloadUnsafe, lastAppCursorEncoded>>
+
 Blur ==
     /\ focusState /= "unfocused"
     /\ focusState' = "unfocused"
@@ -354,6 +364,7 @@ ResetKeyboardProtocol ==
 
 Next ==
     \/ Focus
+    \/ TapToFocus
     \/ Blur
     \/ StartComposition
     \/ EndComposition

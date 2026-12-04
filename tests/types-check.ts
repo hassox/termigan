@@ -14,6 +14,8 @@ import {
     type TermiganPtySocket,
     type TermiganPtySocketOptions,
     type TermiganScrollState,
+    type TermiganSearchMatch,
+    type TermiganSearchOptions,
     type TermiganSize,
     type TermiganSizeMode,
     type TermiganState,
@@ -45,6 +47,8 @@ export async function verifyPublicTypes(
         cursor: "#58a6ff",
         cursorAccent: "#0f1117",
         selection: "rgba(88, 166, 255, 0.35)",
+        searchMatch: "rgba(210, 153, 34, 0.35)",
+        searchMatchActive: "rgba(210, 153, 34, 0.72)",
         scrollbarTrack: "#161b22",
         scrollbarThumb: "#30363d",
         palette: ["#000000", "#ff0000"],
@@ -76,6 +80,7 @@ export async function verifyPublicTypes(
         minFontSize: 6,
         fontFamily: "monospace",
         theme,
+        screenReaderMode: false,
         isMac: false,
         shouldHandleKey: keyInterceptor,
     };
@@ -265,6 +270,12 @@ export async function verifyPublicTypes(
     void sliceText;
     viewer.selectAll();
     viewer.clearSelection();
+    const searchOpts: TermiganSearchOptions = { caseSensitive: true, maxMatches: 50 };
+    const found: TermiganSearchMatch[] = viewer.findText("hello", searchOpts);
+    viewer.setSearchHighlights(found, 0);
+    viewer.clearSearchHighlights();
+    viewer.setScreenReaderMode(true);
+    viewer.setScreenReaderMode(false);
     const observedAttrs = TermiganViewerElement.observedAttributes;
     void observedAttrs;
     viewer.setTheme({ background: "#111111", foreground: "#eeeeee" });

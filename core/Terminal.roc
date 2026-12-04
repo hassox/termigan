@@ -13,6 +13,7 @@ import PromptMarks
 import Reflow
 import Row
 import Scrollback
+import Search
 import Style
 
 EraseLineMode := [ToEnd, ToStart, All]
@@ -1874,6 +1875,19 @@ Terminal :: {
 			$out
 		}
 	}
+
+	find_text : Terminal, { query : List(U8), case_sensitive : Bool, max_matches : U32 } -> List(U8)
+	find_text = |self, { query, case_sensitive, max_matches }|
+		Search.find_bytes({
+			scrollback: self.scrollback,
+			grid: self.grid,
+			alt_screen: self.modes.is_alt_screen(),
+			cols: self.cols,
+			graphemes: self.graphemes,
+			query,
+			case_sensitive,
+			max_matches,
+		})
 
 	render : Terminal, { scroll_offset : U32, mode : FrameCodec.RenderMode } -> { terminal : Terminal, frame : List(U8) }
 	render = |self, { scroll_offset, mode }| {

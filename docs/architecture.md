@@ -1,6 +1,6 @@
 # Termigan architecture
 
-Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 373,252 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
+Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 379,504 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
 
 ## Four-layer boundary
 
@@ -17,7 +17,7 @@ Browser Shell (web/)
     |-- web/canvas-renderer.js      2D canvas painting, row cache, DPR and CSS scaling
     |-- web/wasm-bridge.js          WebAssembly module cache, byte staging, frame decoding
     |
-    |  22 exported term_* functions over WASM linear memory
+    |  23 exported term_* functions over WASM linear memory
     v
 C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platform/glue_c_abi.roc)
     |-- roc glue generated ABI header (platform/targets/wasm32/roc_abi.h)
@@ -29,6 +29,7 @@ C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platfor
 Pure Roc VT Engine (app/main.roc, core/)
     |-- core/Parser.roc             opaque streaming UTF-8, CSI (: subparams), ESC, and OSC parser
     |-- core/Scrollback.roc         opaque O(1) ring-buffer scrollback with monotonic eviction count
+    |-- core/Search.roc             bounded logical-line scrollback & grid substring search
     |-- core/Graphemes.roc          opaque bounded grapheme cluster side table
     |-- core/Hyperlinks.roc         opaque OSC 8 link/span table and OSC 52 base64 decoder
     |-- core/PromptMarks.roc        opaque OSC 133 semantic prompt mark buffer
@@ -104,8 +105,8 @@ Termigan models every component boundary as a state chart and verifies it in TLA
 | Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 14,757 | 2,700 | 25 | `TypeOK`, `Utf8Consistency`, `Utf8EscEmitsReplacement`, `SubparamConsistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
 | Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 19,317,631 | 353,934 | 20 | 18 invariants incl. `DimensionsInBounds`, `GridAreaBounded`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback`, `RingHeadValid`, `EvictedMonotonic`, `ClearOnAltNeverMutatesScrollback`, `WidePadRequiresMinWidth`, grapheme pool & tab-stop invariants |
 | Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 48,241 | 5,616 | 16 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose`, plus 7 segregated free-bin, bitmap, coalescing, and overflow-trap invariants |
-| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 24,167,809 | 808,704 | 19 | 14 invariants incl. `DimensionsBounded`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen`, `FontSizesBounded`, `ThemeColorsSynced`, `FontCacheConsistent`, `NonLayoutSettersNeverResize`, `DisposedNeverMutates`, `ScrollOffsetInRange` (incl. `ProgrammaticScroll`, `Refit`) |
-| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 31,167,784 | 781,057 | 16 | 19 invariants incl. `BracketedPasteSanitized`, `RawPastePreservesBytes` (incl. `ProgrammaticPaste`), `SelectAll`/`ClearSelection`, mouse motion/contextmenu invariants, and 6 Kitty keyboard / `modifyOtherKeys` protocol invariants |
+| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 25,380,865 | 808,704 | 19 | 14 invariants incl. `DimensionsBounded`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen`, `FontSizesBounded`, `ThemeColorsSynced`, `FontCacheConsistent`, `NonLayoutSettersNeverResize`, `DisposedNeverMutates`, `ScrollOffsetInRange` (incl. `ProgrammaticScroll`, `Refit`, `TouchScroll`, `DragAutoScroll`) |
+| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 31,417,385 | 781,057 | 16 | 19 invariants incl. `BracketedPasteSanitized`, `RawPastePreservesBytes` (incl. `ProgrammaticPaste`), `SelectAll`/`ClearSelection`, `TapToFocus`, mouse motion/contextmenu invariants, and 6 Kitty keyboard / `modifyOtherKeys` protocol invariants |
 | Gateway 6, PTY socket bridge | [models/PtySocketBridge.tla](../models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
 
 Run all six model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).

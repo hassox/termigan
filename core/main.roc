@@ -14,6 +14,7 @@ package
 		PromptMarks,
 		Row,
 		Scrollback,
+		Search,
 		Style,
 		Terminal,
 	]

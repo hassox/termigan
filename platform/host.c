@@ -581,6 +581,18 @@ uint32_t term_take_prompt_marks(uint32_t handle) {
     return store_result(handle, &res);
 }
 
+uint32_t term_find_text(uint32_t handle, uint32_t query_len, uint32_t flags, uint32_t max_matches) {
+    clear_out();
+    if (!valid_handle(handle)) {
+        clear_in();
+        return 0u;
+    }
+    RocList arg = take_staged_in(query_len);
+    StateAndBytes res;
+    roc_find_text(&res, handles[handle - 1u], &arg, (uint8_t)flags, max_matches);
+    return store_result(handle, &res);
+}
+
 uint32_t term_out_ptr(void) {
     if (!has_staged_out) {
         return 0u;

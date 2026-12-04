@@ -5,6 +5,7 @@ platform ""
 		encode_mouse : Terminal, U8, U32, U32, U8, U8 -> { terminal : Terminal, out : List(U8) },
 		encode_paste : Terminal, List(U8) -> { terminal : Terminal, out : List(U8) },
 		encode_wheel : Terminal, I32, U32, U32 -> { terminal : Terminal, out : List(U8) },
+		find_text : Terminal, List(U8), U8, U32 -> { terminal : Terminal, out : List(U8) },
 		get_hyperlink : Terminal, U32, U32 -> { terminal : Terminal, out : List(U8) },
 		get_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) },
 		get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8) },
@@ -30,6 +31,7 @@ platform ""
 		"roc_encode_mouse": encode_mouse_host,
 		"roc_encode_paste": encode_paste_host,
 		"roc_encode_wheel": encode_wheel_host,
+		"roc_find_text": find_text_host,
 		"roc_free_bytes": free_bytes,
 		"roc_get_hyperlink": get_hyperlink_host,
 		"roc_get_prompt_marks": get_prompt_marks_host,
@@ -48,7 +50,7 @@ platform ""
 		inputs_dir: "targets/",
 		wasm32: {
 			inputs: ["host.o", app],
-			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_set_default_colors", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_get_hyperlink", "term_take_osc52", "term_get_prompt_marks", "term_take_prompt_marks", "term_out_ptr", "term_out_free", "term_live_bytes"],
+			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_set_default_colors", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_get_hyperlink", "term_take_osc52", "term_get_prompt_marks", "term_take_prompt_marks", "term_find_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
 		},
 	}
 
@@ -148,5 +150,11 @@ get_prompt_marks_host = |state| {
 take_prompt_marks_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
 take_prompt_marks_host = |state| {
 	res = take_prompt_marks(state.unbox())
+	{ out: res.out, state: Box.box(res.terminal) }
+}
+
+find_text_host : Box(Terminal), List(U8), U8, U32 -> { out : List(U8), state : Box(Terminal) }
+find_text_host = |state, query, flags, max_matches| {
+	res = find_text(state.unbox(), query, flags, max_matches)
 	{ out: res.out, state: Box.box(res.terminal) }
 }

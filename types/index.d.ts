@@ -10,6 +10,8 @@ export interface TermiganTheme {
 	cursor?: string;
 	cursorAccent?: string;
 	selection?: string;
+	searchMatch?: string;
+	searchMatchActive?: string;
 	scrollbarTrack?: string;
 	scrollbarThumb?: string;
 	palette?: string[];
@@ -33,6 +35,7 @@ export interface TermiganOptions {
 	fontFamily?: string;
 	theme?: TermiganTheme;
 	boldIsBright?: boolean;
+	screenReaderMode?: boolean;
 	isMac?: boolean;
 	shouldHandleKey?: (event: KeyboardEvent) => TermiganKeyDecision;
 }
@@ -86,6 +89,13 @@ export interface TermiganTextRange {
 	endCol: number;
 }
 
+export interface TermiganSearchOptions {
+	caseSensitive?: boolean;
+	maxMatches?: number;
+}
+
+export type TermiganSearchMatch = TermiganTextRange;
+
 export type TermiganUnsubscribe = () => boolean;
 
 export type TermiganDetach = () => void;
@@ -133,6 +143,7 @@ export interface TermiganViewer {
 	setMinFontSize(px: number): void;
 	setFontFamily(family: string): void;
 	setBoldIsBright(enabled: boolean): void;
+	setScreenReaderMode(enabled: boolean): void;
 	setKeyInterceptor(fn: ((event: KeyboardEvent) => TermiganKeyDecision) | null): void;
 	sendKey(keySpec: TermiganKeySpec): void;
 	paste(text: string): void;
@@ -156,6 +167,9 @@ export interface TermiganViewer {
 	getText(range: TermiganTextRange): string;
 	selectAll(): void;
 	clearSelection(): void;
+	findText(query: string, options?: TermiganSearchOptions): TermiganSearchMatch[];
+	setSearchHighlights(matches: readonly TermiganSearchMatch[], activeIndex?: number): void;
+	clearSearchHighlights(): void;
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;

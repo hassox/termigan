@@ -4,6 +4,7 @@ app [
 	encode_mouse,
 	encode_paste,
 	encode_wheel,
+	find_text,
 	get_hyperlink,
 	get_prompt_marks,
 	get_text,
@@ -110,4 +111,13 @@ take_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) }
 take_prompt_marks = |term| {
 	taken = term.take_prompt_marks()
 	{ terminal: taken.terminal, out: taken.bytes }
+}
+
+find_text : Terminal, List(U8), U8, U32 -> { terminal : Terminal, out : List(U8) }
+find_text = |term, query, flags, max_matches| {
+	case_sensitive = U8.bitwise_and(flags, 1) != 0
+	{
+		terminal: term,
+		out: term.find_text({ query, case_sensitive, max_matches }),
+	}
 }

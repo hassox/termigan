@@ -2,7 +2,7 @@
 id: T28
 title: Add touch scrolling, tap-to-focus, and selection drag-edge auto-scroll
 priority: P3
-status: todo
+status: done
 area: [web]
 gateways: [G4, G5]
 depends_on: [T14, T25]
@@ -24,10 +24,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave4-search-touch-a11y.md`)
+- [x] State chart updated in `models/` (`models/wave4-search-touch-a11y-chart.md`)
+- [x] TLA+ models pass `make models` (`ViewportDisplay.tla`, `InputRouting.tla`)
+- [x] Failing tests written first (`tests/wave4-touch-a11y.test.mjs`)
+- [x] Implementation matches verified model (`web/termigan.js`)
+- [x] `make test` and `make test-pack` pass
+- [x] `.agents/brain/` notes updated
