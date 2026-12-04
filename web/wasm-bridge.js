@@ -61,7 +61,7 @@ export function loadTermiganModule(wasmSource) {
 }
 
 export function decodeFrame(bytes) {
-    if (bytes.byteLength < 36) {
+    if (bytes.byteLength < 44) {
         throw new Error(`Truncated frame header: ${bytes.byteLength}`);
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -76,9 +76,11 @@ export function decodeFrame(bytes) {
     const cursorStyle = view.getUint8(29);
     const mouseMode = view.getUint8(30);
     const titleSeq = view.getUint32(32, true);
+    const bellSeq = view.getUint32(36, true);
+    const evictedCount = view.getUint32(40, true);
 
     const dirtyRows = new Array(dirtyRowCount);
-    let offset = 36;
+    let offset = 44;
     const rowStride = 5 + cols * 16;
     for (let i = 0; i < dirtyRowCount; i++) {
         const rowIndex = view.getUint32(offset, true);
@@ -123,8 +125,12 @@ export function decodeFrame(bytes) {
         mouseActive: (flags & 16) !== 0,
         mouseMode,
         sgrMouse: (flags & 32) !== 0,
+        syncOutput: (flags & 64) !== 0,
+        focusReporting: (flags & 128) !== 0,
         cursorStyle,
         titleSeq,
+        bellSeq,
+        evictedCount,
         dirtyRows,
     };
 }

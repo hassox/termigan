@@ -101,6 +101,7 @@ export interface TermiganViewer {
 	onResize(fn: (cols: number, rows: number) => void): TermiganUnsubscribe;
 	onExpandedChange(fn: (expanded: boolean) => void): TermiganUnsubscribe;
 	onTitleChange(fn: (title: string) => void): TermiganUnsubscribe;
+	onBell(fn: () => void): TermiganUnsubscribe;
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;

@@ -6,6 +6,7 @@ export { attachPtySocket } from "./pty-socket.js";
 
 const textEncoder = new TextEncoder();
 const DEFAULT_WASM_URL = new URL("../dist/termigan.wasm", import.meta.url);
+const SYNC_OUTPUT_TIMEOUT_MS = 200;
 
 function detectMac() {
     if (typeof navigator === "undefined") {
@@ -103,12 +104,16 @@ export async function createTermiganViewer(container, options = {}) {
         resize: new Set(),
         expanded: new Set(),
         title: new Set(),
+        bell: new Set(),
     };
 
     let rafId = 0;
     let forceFull = true;
     let disposed = false;
     let lastTitleSeq = 0;
+    let lastBellSeq = 0;
+    let syncTimerId = null;
+    let syncTimedOut = false;
     let currentCols = initialCols;
     let currentRows = initialRows;
     let lastFrame = null;
@@ -277,6 +282,36 @@ export async function createTermiganViewer(container, options = {}) {
         }
     }
 
+    function clearSyncOutputTimer() {
+        if (syncTimerId !== null) {
+            clearTimeout(syncTimerId);
+            syncTimerId = null;
+        }
+    }
+
+    function onSyncOutputTimeout() {
+        syncTimerId = null;
+        if (disposed) {
+            return;
+        }
+        syncTimedOut = true;
+        scheduleRender(true);
+    }
+
+    function emitFrameEvents(frame) {
+        if (frame.titleSeq !== lastTitleSeq) {
+            lastTitleSeq = frame.titleSeq;
+            emit("title", engine.getTitle());
+        }
+        if (frame.bellSeq !== lastBellSeq) {
+            const bellRang = frame.bellSeq > 0;
+            lastBellSeq = frame.bellSeq;
+            if (bellRang) {
+                emit("bell");
+            }
+        }
+    }
+
     function flushRender() {
         rafId = 0;
         if (disposed) {
@@ -297,6 +332,24 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         viewport.onScrollbackUpdated(probeFrame.scrollbackLen, probeFrame.altScreen);
+        if (probeFrame.syncOutput && !syncTimedOut) {
+            forceFull = true;
+            if (syncTimerId === null) {
+                syncTimerId = setTimeout(onSyncOutputTimeout, SYNC_OUTPUT_TIMEOUT_MS);
+            }
+            if (lastFrame && lastFrame.mouseMode !== probeFrame.mouseMode) {
+                lastMotionKey = null;
+            }
+            lastFrame = viewport.scrollOffset !== probeFrame.scrollOffset
+                ? { ...probeFrame, scrollOffset: viewport.scrollOffset }
+                : probeFrame;
+            emitFrameEvents(probeFrame);
+            return;
+        }
+        if (!probeFrame.syncOutput) {
+            clearSyncOutputTimer();
+            syncTimedOut = false;
+        }
         let frame = probeFrame;
         if (!probeFrame.altScreen && probeFrame.scrollbackLen !== prevScrollbackLen && viewport.scrollOffset !== probeFrame.scrollOffset) {
             frame = engine.render(viewport.scrollOffset, true) || probeFrame;
@@ -308,10 +361,7 @@ export async function createTermiganViewer(container, options = {}) {
         renderer.renderFrame(frame, needFull || frame.scrollOffset > 0);
         positionTextareaAtCursor(frame);
         forceFull = false;
-        if (frame.titleSeq !== lastTitleSeq) {
-            lastTitleSeq = frame.titleSeq;
-            emit("title", engine.getTitle());
-        }
+        emitFrameEvents(frame);
     }
 
     function scheduleRender(full = false) {
@@ -331,6 +381,9 @@ export async function createTermiganViewer(container, options = {}) {
             renderer.setFocused(true);
             repaintCached();
             emit("focus");
+            if (!disposed && lastFrame && lastFrame.focusReporting) {
+                emit("input", textEncoder.encode("\x1b[I"));
+            }
         }
     }
 
@@ -340,6 +393,9 @@ export async function createTermiganViewer(container, options = {}) {
             renderer.setFocused(false);
             repaintCached();
             emit("blur");
+            if (!disposed && lastFrame && lastFrame.focusReporting) {
+                emit("input", textEncoder.encode("\x1b[O"));
+            }
         }
     }
 
@@ -837,6 +893,12 @@ export async function createTermiganViewer(container, options = {}) {
             }
             engine.reset();
             lastMotionKey = null;
+            lastBellSeq = 0;
+            clearSyncOutputTimer();
+            syncTimedOut = false;
+            if (lastFrame) {
+                lastFrame = { ...lastFrame, focusReporting: false, syncOutput: false, bellSeq: 0 };
+            }
             clearSelection();
             viewport.onScrollbackUpdated(0, false);
             viewport.scrollToBottom();
@@ -932,6 +994,10 @@ export async function createTermiganViewer(container, options = {}) {
             listeners.title.add(fn);
             return () => listeners.title.delete(fn);
         },
+        onBell(fn) {
+            listeners.bell.add(fn);
+            return () => listeners.bell.delete(fn);
+        },
         getSelectedText() {
             return getSelectedText();
         },
@@ -960,6 +1026,7 @@ export async function createTermiganViewer(container, options = {}) {
                 cancelAnimationFrame(rafId);
                 rafId = 0;
             }
+            clearSyncOutputTimer();
             resizeObserver.disconnect();
             detachDprListener();
             if (fontSet && typeof fontSet.removeEventListener === "function") {

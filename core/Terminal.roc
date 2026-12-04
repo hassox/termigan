@@ -573,6 +573,13 @@ apply_dec_private_mode = |self, { mode, switch }|
 			}
 			{ ..self, modes: { ..self.modes, mouse_mode } }
 		}
+		1004 => {
+			focus_reporting = match switch {
+				Enable => Modes.FocusReporting.Enabled
+				Disable => Modes.FocusReporting.Disabled
+			}
+			{ ..self, modes: { ..self.modes, focus_reporting } }
+		}
 		1006 => {
 			mouse_encoding = match switch {
 				Enable => Modes.MouseEncoding.Sgr
@@ -604,6 +611,13 @@ apply_dec_private_mode = |self, { mode, switch }|
 				Disable => Modes.PasteMode.Raw
 			}
 			{ ..self, modes: { ..self.modes, paste_mode } }
+		}
+		2026 => {
+			sync_output = match switch {
+				Enable => Modes.SyncOutput.Synchronized
+				Disable => Modes.SyncOutput.Immediate
+			}
+			{ ..self, modes: { ..self.modes, sync_output } }
 		}
 		_ => self
 	}
@@ -693,6 +707,11 @@ decrqm_private_status = |modes, mode|
 				AnyMotion => 1
 				Off | Click | ButtonMotion => 2
 			}
+		1004 =>
+			match modes.focus_reporting {
+				Enabled => 1
+				Disabled => 2
+			}
 		1006 =>
 			match modes.mouse_encoding {
 				Sgr => 1
@@ -703,6 +722,11 @@ decrqm_private_status = |modes, mode|
 			match modes.paste_mode {
 				Bracketed => 1
 				Raw => 2
+			}
+		2026 =>
+			match modes.sync_output {
+				Synchronized => 1
+				Immediate => 2
 			}
 		_ => 0
 	}
@@ -977,6 +1001,7 @@ apply_osc = |self, { payload, terminator }|
 execute_c0 : Terminal, U8 -> Terminal
 execute_c0 = |self, byte|
 	match byte {
+		7 => { ..self, bell_seq: self.bell_seq + 1 }
 		13 => { ..self, cursor: { ..self.cursor, col: 0, pending_wrap: False } }
 		10 | 11 | 12 => line_feed(self)
 		8 => {
@@ -1072,6 +1097,7 @@ Terminal :: {
 	parser : Parser,
 	title : Str,
 	title_seq : U32,
+	bell_seq : U32,
 	pending_replies : List(U8),
 	default_fg : RgbColor,
 	default_bg : RgbColor,
@@ -1103,6 +1129,7 @@ Terminal :: {
 			parser: Parser.init,
 			title: "",
 			title_seq: 0,
+			bell_seq: 0,
 			pending_replies: [],
 			default_fg: default_theme_fg,
 			default_bg: default_theme_bg,
@@ -1128,6 +1155,9 @@ Terminal :: {
 
 	title_seq : Terminal -> U32
 	title_seq = |self| self.title_seq
+
+	bell_seq : Terminal -> U32
+	bell_seq = |self| self.bell_seq
 
 	scrollback_len : Terminal -> U64
 	scrollback_len = |self| self.scrollback.len()
@@ -1325,6 +1355,8 @@ Terminal :: {
 			scrollback_len: self.scrollback.len().to_u32_wrap(),
 			scroll_offset: view.effective_offset,
 			title_seq: self.title_seq,
+			bell_seq: self.bell_seq,
+			evicted_count: 0,
 			mode: emit_mode,
 		})
 		next_term = if view.effective_offset == 0 {
@@ -1366,11 +1398,11 @@ expect {
 	c.cp == 233 and t.cursor().col == 1
 }
 
-## FullFrame render emits the 36-byte header plus encoded row payloads.
+## FullFrame render emits the 44-byte header plus encoded row payloads.
 expect {
 	t = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 100 }).write("A".to_utf8())
 	rendered = t.render({ scroll_offset: 0, mode: FrameCodec.RenderMode.FullFrame })
-	rendered.frame.len() > 36
+	rendered.frame.len() > 44
 }
 
 ## cell_at returns Err(OutOfBounds) at or past rows or cols boundaries.
@@ -1517,9 +1549,52 @@ expect {
 ## DECRQM reports set (1), reset (2), and unrecognized (0) for private and ANSI modes.
 expect {
 	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
-		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
+		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?1004$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[?9999$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
 	taken = t0.take_replies()
-	taken.replies == "\u(001b)[?1;1$y\u(001b)[?2004;2$y\u(001b)[?2026;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
+	taken.replies == "\u(001b)[?1;1$y\u(001b)[?1004;2$y\u(001b)[?2004;2$y\u(001b)[?2026;2$y\u(001b)[?9999;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+	t_on = t0.write("\u(001b)[?2026h\u(001b)[?1004h".to_utf8())
+	t_inter = t_on.write("\u(001b)[?2026$l\u(001b)[?1004$l".to_utf8())
+	q_on = t_inter.write("\u(001b)[?2026$p\u(001b)[?1004$p".to_utf8()).take_replies()
+	t_off = t_on.write("\u(001b)[?2026l\u(001b)[?1004l".to_utf8())
+	q_off = t_off.write("\u(001b)[?2026$p\u(001b)[?1004$p".to_utf8()).take_replies()
+	t_reset = t_on.reset()
+	t_ris = t_on.write("\u(001b)c".to_utf8())
+	t0.modes().sync_output == Modes.SyncOutput.Immediate
+		and t0.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and t_on.modes().sync_output == Modes.SyncOutput.Synchronized
+		and t_on.modes().focus_reporting == Modes.FocusReporting.Enabled
+		and t_inter.modes().sync_output == Modes.SyncOutput.Synchronized
+		and t_inter.modes().focus_reporting == Modes.FocusReporting.Enabled
+		and q_on.replies == "\u(001b)[?2026;1$y\u(001b)[?1004;1$y".to_utf8()
+		and t_off.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_off.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and q_off.replies == "\u(001b)[?2026;2$y\u(001b)[?1004;2$y".to_utf8()
+		and t_reset.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_reset.modes().focus_reporting == Modes.FocusReporting.Disabled
+		and t_ris.modes().sync_output == Modes.SyncOutput.Immediate
+		and t_ris.modes().focus_reporting == Modes.FocusReporting.Disabled
+}
+
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+	t_osc = t0.write("\u(001b)]0;T0\u(0007)\u(001b)]2;T2\u(0007)\u(001b)]10;?\u(0007)".to_utf8())
+	t_bel = t_osc.write("\u(0007)A\u(0007)\u(001b)[3\u(0007)1m".to_utf8())
+	rendered = t_bel.render({ scroll_offset: 0, mode: FrameCodec.RenderMode.DirtyOnly })
+	t_reset = t_bel.reset()
+	t_ris = t_bel.write("\u(001b)c".to_utf8())
+	t0.bell_seq() == 0
+		and t_osc.bell_seq() == 0
+		and t_osc.title_seq() == 2
+		and t_bel.bell_seq() == 3
+		and rendered.frame.get(36) == Ok(3)
+		and rendered.frame.get(37) == Ok(0)
+		and rendered.frame.get(40) == Ok(0)
+		and t_reset.bell_seq() == 0
+		and t_ris.bell_seq() == 0
 }
 
 ## Terminal.evicted_count advances monotonically on overwrite, CSI 3 J, and reflow overflow, ignoring alt CSI 3 J.
