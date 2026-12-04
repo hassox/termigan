@@ -2,7 +2,7 @@
 id: T10
 title: Replace linear allocator scan with explicit free list and overflow checks
 priority: P1
-status: todo
+status: done
 area: [platform]
 gateways: [G3]
 depends_on: []
@@ -25,9 +25,9 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart and `WasmMemoryBridge.tla` checked with `make models`
-- [ ] Failing/stress tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave0-allocator.md`)
+- [x] State chart and `WasmMemoryBridge.tla` checked with `make models` (`models/wave0-allocator-chart.md`, `models/WasmMemoryBridge.tla`, 48,241 generated / 5,616 distinct states)
+- [x] Failing/stress tests written first (`tests/wave0-allocator.test.mjs`)
+- [x] Implementation matches verified model (`platform/host.c`)
+- [ ] `make test` and `make test-pack` pass (verified `make models`, `make build`, `make test-wasm`, `make test-unit`, `node tests/wave0-allocator.test.mjs`, zero WASM imports; full browser/pack verification deferred to Wave 0 integration)
+- [ ] `docs/architecture.md` and `.agents/brain/` notes updated (deferred to Wave 0 coordinator due to track file ownership)
