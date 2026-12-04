@@ -37,5 +37,5 @@ files:
 - [x] `TerminalScreen.tla` passes `make models`
 - [x] Failing tests written first
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] `make test` and `make test-pack` pass
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

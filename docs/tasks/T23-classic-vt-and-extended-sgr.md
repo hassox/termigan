@@ -37,5 +37,5 @@ Several common VT and SGR features used by editors, spellcheckers, and ncurses a
 - [x] `TerminalScreen.tla` passes `make models`
 - [x] Failing tests written first
 - [x] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs and `.agents/brain/` notes updated
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs and `.agents/brain/` notes updated

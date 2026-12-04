@@ -36,4 +36,4 @@ files:
 - [x] Failing tests written first
 - [x] Implementation matches verified model
 - [x] `make build`, `make test-unit`, `node tests/wave2-selection-element.test.mjs`, and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated (deferred to Wave 2 coordinator merge per track file ownership)
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

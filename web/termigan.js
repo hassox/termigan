@@ -37,6 +37,21 @@ function isWordCp(cp) {
     return NON_ASCII_WORD_RE.test(String.fromCodePoint(cp));
 }
 
+function isWordCell(cell, rowGraphemes) {
+    if (!cell || cell.width === 0) {
+        return false;
+    }
+    if ((cell.cp & 0x80000000) !== 0) {
+        const cluster = rowGraphemes ? rowGraphemes.get(cell.cp & 0x7fffffff) : "";
+        if (!cluster) {
+            return false;
+        }
+        const firstCp = cluster.codePointAt(0);
+        return NON_ASCII_WORD_RE.test(cluster) || (firstCp !== undefined && isWordCp(firstCp));
+    }
+    return isWordCp(cell.cp);
+}
+
 function shiftSelectionForEviction(sel, evictedDelta, normalize) {
     if (!sel || evictedDelta === 0) {
         return sel;
@@ -181,6 +196,9 @@ export async function createTermiganViewer(container, options = {}) {
         expanded: new Set(),
         title: new Set(),
         bell: new Set(),
+        linkClick: new Set(),
+        clipboardWrite: new Set(),
+        commandMark: new Set(),
     };
 
     let rafId = 0;
@@ -195,6 +213,11 @@ export async function createTermiganViewer(container, options = {}) {
     let lastFrame = null;
     let lastEvictedCount = null;
     let visibleRows = new Array(initialRows);
+    let visibleRowGraphemes = new Array(initialRows);
+    let hoveredLink = null;
+    let pointerInside = false;
+    let lastPointerClientX = 0;
+    let lastPointerClientY = 0;
     let draggingScrollbar = false;
     let mouseButtonDown = -1;
     let lastMotionKey = null;
@@ -252,6 +275,97 @@ export async function createTermiganViewer(container, options = {}) {
             return;
         }
         renderer.repaintCached();
+    }
+
+    function hasLinkModifier(event) {
+        return isMac ? Boolean(event.metaKey) : Boolean(event.ctrlKey);
+    }
+
+    function clearHoveredLink(repaint = true) {
+        if (!hoveredLink) {
+            return;
+        }
+        hoveredLink = null;
+        root.style.cursor = "text";
+        renderer.setHoveredLink(null);
+        if (repaint && !disposed) {
+            repaintCached();
+        }
+    }
+
+    function resolveHoveredLinkAt(clientX, clientY) {
+        if (disposed || !lastFrame || !isPointInCanvas(clientX, clientY)) {
+            return null;
+        }
+        const cell = renderer.clientToCell(clientX, clientY);
+        const row = visibleRows[cell.row];
+        if (!row) {
+            return null;
+        }
+        const rowCols = Math.min(currentCols, row.cols);
+        if (cell.col < 0 || cell.col >= rowCols) {
+            return null;
+        }
+        const cellData = readCell(row, cell.col);
+        if (!cellData || (cellData.attrs & 4096) === 0) {
+            return null;
+        }
+        const absRow = absRowFromVisible(cell.row);
+        const info = engine.getHyperlinkAt(absRow, cell.col);
+        if (!info) {
+            return null;
+        }
+        let startCol = cell.col;
+        while (startCol > 0) {
+            const prev = readCell(row, startCol - 1);
+            if (!prev || (prev.attrs & 4096) === 0) {
+                break;
+            }
+            const prevInfo = engine.getHyperlinkAt(absRow, startCol - 1);
+            if (!prevInfo || prevInfo.url !== info.url || prevInfo.id !== info.id) {
+                break;
+            }
+            startCol--;
+        }
+        let endCol = cell.col;
+        while (endCol + 1 < rowCols) {
+            const next = readCell(row, endCol + 1);
+            if (!next || (next.attrs & 4096) === 0) {
+                break;
+            }
+            const nextInfo = engine.getHyperlinkAt(absRow, endCol + 1);
+            if (!nextInfo || nextInfo.url !== info.url || nextInfo.id !== info.id) {
+                break;
+            }
+            endCol++;
+        }
+        return { absRow, startCol, endCol, url: info.url, id: info.id };
+    }
+
+    function updateHoveredLink(event) {
+        if (!pointerInside || !hasLinkModifier(event) || draggingScrollbar || selecting || mouseButtonDown >= 0) {
+            clearHoveredLink();
+            return;
+        }
+        const next = resolveHoveredLinkAt(lastPointerClientX, lastPointerClientY);
+        if (
+            hoveredLink &&
+            next &&
+            hoveredLink.absRow === next.absRow &&
+            hoveredLink.startCol === next.startCol &&
+            hoveredLink.endCol === next.endCol &&
+            hoveredLink.url === next.url &&
+            hoveredLink.id === next.id
+        ) {
+            return;
+        }
+        if (!hoveredLink && !next) {
+            return;
+        }
+        hoveredLink = next;
+        root.style.cursor = next ? "pointer" : "text";
+        renderer.setHoveredLink(next);
+        repaintCached();
     }
 
     function clearSelection() {
@@ -384,7 +498,9 @@ export async function createTermiganViewer(container, options = {}) {
             currentRows = layout.rows;
             engine.resize(currentCols, currentRows);
             visibleRows = new Array(currentRows);
+            visibleRowGraphemes = new Array(currentRows);
             lastEvictedCount = null;
+            clearHoveredLink(false);
             clearSelection();
         }
         const dpr = window.devicePixelRatio || 1;
@@ -485,10 +601,13 @@ export async function createTermiganViewer(container, options = {}) {
         }
         if (visibleRows.length !== frame.rows || (prevAltScreen !== null && prevAltScreen !== frame.altScreen)) {
             visibleRows = new Array(frame.rows);
+            visibleRowGraphemes = new Array(frame.rows);
         }
+        const frameGraphemes = frame.graphemes && frame.graphemes.size > 0 ? frame.graphemes : null;
         for (const row of frame.dirtyRows) {
             if (row.rowIndex >= 0 && row.rowIndex < frame.rows) {
                 visibleRows[row.rowIndex] = row;
+                visibleRowGraphemes[row.rowIndex] = frameGraphemes;
             }
         }
         lastFrame = frame;
@@ -676,6 +795,7 @@ export async function createTermiganViewer(container, options = {}) {
 
     function selectWordAt(visRow, absRow, col) {
         const row = visibleRows[visRow];
+        const rowGraphemes = visibleRowGraphemes[visRow] || null;
         const rowCols = row ? Math.min(currentCols, row.cols) : 0;
         let start = Math.max(0, Math.min(currentCols - 1, col));
         let end = start;
@@ -697,12 +817,12 @@ export async function createTermiganViewer(container, options = {}) {
             };
             const anchor = leadColAt(Math.max(0, Math.min(rowCols - 1, col)));
             const anchorCell = readCell(row, anchor);
-            if (anchorCell && anchorCell.width > 0 && isWordCp(anchorCell.cp)) {
+            if (isWordCell(anchorCell, rowGraphemes)) {
                 start = anchor;
                 while (start > 0) {
                     const prevLead = leadColAt(start - 1);
                     const prevCell = readCell(row, prevLead);
-                    if (!prevCell || prevCell.width === 0 || !isWordCp(prevCell.cp)) {
+                    if (!isWordCell(prevCell, rowGraphemes)) {
                         break;
                     }
                     start = prevLead;
@@ -718,7 +838,7 @@ export async function createTermiganViewer(container, options = {}) {
                         end = nextCol;
                         continue;
                     }
-                    if (!isWordCp(nextCell.cp)) {
+                    if (!isWordCell(nextCell, rowGraphemes)) {
                         break;
                     }
                     end = spanEndAt(nextCol);
@@ -811,11 +931,19 @@ export async function createTermiganViewer(container, options = {}) {
         textarea.focus({ preventScroll: true });
         if (event.button === 0 && renderer.isInScrollbar(event.clientX, event.clientY)) {
             draggingScrollbar = true;
+            clearHoveredLink();
             const offset = renderer.clientYToScrollOffset(event.clientY);
             if (viewport.setScrollOffset(offset)) {
                 scheduleRender(true);
             }
             return;
+        }
+        if (event.button === 0 && hasLinkModifier(event)) {
+            const link = resolveHoveredLinkAt(event.clientX, event.clientY);
+            if (link) {
+                emit("linkClick", { url: link.url, id: link.id, event });
+                return;
+            }
         }
         const cell = renderer.clientToCell(event.clientX, event.clientY);
         if (lastFrame && lastFrame.mouseActive && !event.shiftKey) {
@@ -885,9 +1013,13 @@ export async function createTermiganViewer(container, options = {}) {
         }
         if (lastFrame && lastFrame.mouseMode === 3 && !event.shiftKey && isPointInCanvas(event.clientX, event.clientY)) {
             emitMouseMotion(3, event);
-            return;
+        } else {
+            lastMotionKey = null;
         }
-        lastMotionKey = null;
+        lastPointerClientX = event.clientX;
+        lastPointerClientY = event.clientY;
+        pointerInside = isPointInCanvas(event.clientX, event.clientY);
+        updateHoveredLink(event);
     }
 
     function onWindowMouseUp(event) {
@@ -916,7 +1048,20 @@ export async function createTermiganViewer(container, options = {}) {
     }
 
     function onMouseLeave() {
+        pointerInside = false;
         lastMotionKey = null;
+        clearHoveredLink();
+    }
+
+    function onWindowModifierChange(event) {
+        if (disposed || !pointerInside) {
+            return;
+        }
+        updateHoveredLink(event);
+    }
+
+    function onWindowBlur() {
+        clearHoveredLink();
     }
 
     function onContextMenu(event) {
@@ -1064,6 +1209,9 @@ export async function createTermiganViewer(container, options = {}) {
     window.addEventListener("mousemove", onWindowMouseMove);
     window.addEventListener("mouseup", onWindowMouseUp);
     window.addEventListener("resize", onWindowResize);
+    window.addEventListener("keydown", onWindowModifierChange);
+    window.addEventListener("keyup", onWindowModifierChange);
+    window.addEventListener("blur", onWindowBlur);
 
     syncLayout();
     flushRender();
@@ -1079,6 +1227,14 @@ export async function createTermiganViewer(container, options = {}) {
             if (replies.byteLength > 0) {
                 emit("input", replies);
             }
+            const clipboardWrites = engine.takeClipboardWrites();
+            for (const entry of clipboardWrites) {
+                emit("clipboardWrite", entry);
+            }
+            const promptMarks = engine.takePromptMarks();
+            for (const mark of promptMarks) {
+                emit("commandMark", mark);
+            }
             scheduleRender(false);
         },
         reset() {
@@ -1090,6 +1246,8 @@ export async function createTermiganViewer(container, options = {}) {
             lastBellSeq = 0;
             lastEvictedCount = 0;
             visibleRows = new Array(currentRows);
+            visibleRowGraphemes = new Array(currentRows);
+            clearHoveredLink(false);
             clearSyncOutputTimer();
             syncTimedOut = false;
             if (lastFrame) {
@@ -1253,6 +1411,24 @@ export async function createTermiganViewer(container, options = {}) {
             listeners.bell.add(fn);
             return () => listeners.bell.delete(fn);
         },
+        onLinkClick(fn) {
+            listeners.linkClick.add(fn);
+            return () => listeners.linkClick.delete(fn);
+        },
+        onClipboardWrite(fn) {
+            listeners.clipboardWrite.add(fn);
+            return () => listeners.clipboardWrite.delete(fn);
+        },
+        onCommandMark(fn) {
+            listeners.commandMark.add(fn);
+            return () => listeners.commandMark.delete(fn);
+        },
+        getPromptMarks() {
+            if (disposed) {
+                return [];
+            }
+            return engine.getPromptMarks();
+        },
         getSelectedText() {
             return getSelectedText();
         },
@@ -1302,6 +1478,11 @@ export async function createTermiganViewer(container, options = {}) {
             window.removeEventListener("mousemove", onWindowMouseMove);
             window.removeEventListener("mouseup", onWindowMouseUp);
             window.removeEventListener("resize", onWindowResize);
+            window.removeEventListener("keydown", onWindowModifierChange);
+            window.removeEventListener("keyup", onWindowModifierChange);
+            window.removeEventListener("blur", onWindowBlur);
+            hoveredLink = null;
+            renderer.dispose();
             engine.dispose();
             root.remove();
         },

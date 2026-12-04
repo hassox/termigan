@@ -2,10 +2,14 @@ import {
     TermiganViewerElement,
     attachPtySocket,
     createTermiganViewer,
+    type TermiganClipboardWriteEvent,
     type TermiganDetach,
     type TermiganKeyDecision,
     type TermiganKeySpec,
+    type TermiganLinkClickEvent,
     type TermiganOptions,
+    type TermiganPromptMark,
+    type TermiganPromptMarkKind,
     type TermiganPtyMessage,
     type TermiganPtySocket,
     type TermiganPtySocketOptions,
@@ -212,6 +216,33 @@ export async function verifyPublicTypes(
 
     const unsubBell: TermiganUnsubscribe = viewer.onBell(() => {});
     unsubBell();
+    const unsubLink: TermiganUnsubscribe = viewer.onLinkClick((detail: TermiganLinkClickEvent) => {
+        const url: string = detail.url;
+        const id: string = detail.id;
+        const ev: MouseEvent = detail.event;
+        void url;
+        void id;
+        void ev;
+    });
+    unsubLink();
+    const unsubClip: TermiganUnsubscribe = viewer.onClipboardWrite((detail: TermiganClipboardWriteEvent) => {
+        const sel: string = detail.selection;
+        const txt: string = detail.text;
+        void sel;
+        void txt;
+    });
+    unsubClip();
+    const unsubMark: TermiganUnsubscribe = viewer.onCommandMark((mark: TermiganPromptMark) => {
+        const k: TermiganPromptMarkKind = mark.kind;
+        const code: number | null = mark.exitCode;
+        void k;
+        void code;
+    });
+    unsubMark();
+    const marks: TermiganPromptMark[] = viewer.getPromptMarks();
+    void marks;
+    const observedAttrs = TermiganViewerElement.observedAttributes;
+    void observedAttrs;
     viewer.setTheme({ background: "#111111", foreground: "#eeeeee" });
     viewer.setFontSize(14);
     viewer.setMinFontSize(7);

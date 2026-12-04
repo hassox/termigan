@@ -283,6 +283,9 @@ export class CanvasRenderer {
         this._rows = 24;
         this._dpr = 1;
         this._rowCache = [];
+        this._rowGraphemes = [];
+        this._rowUlColors = [];
+        this._hoveredLink = null;
         this._lastCursor = null;
         this._focused = false;
         this._selection = null;
@@ -508,6 +511,10 @@ export class CanvasRenderer {
         this._selection = selection;
     }
 
+    setHoveredLink(link) {
+        this._hoveredLink = link || null;
+    }
+
     resizeCanvas(cols, rows, dpr = window.devicePixelRatio || 1) {
         const cssW = Math.ceil(cols * this._cellWidth + this._padX * 2 + this._scrollbarWidth);
         const cssH = Math.ceil(rows * this._cellHeight + this._padY * 2);
@@ -530,8 +537,12 @@ export class CanvasRenderer {
             this._canvas.style.width = `${Math.floor(cssW * this._cssScale)}px`;
             this._canvas.style.height = `${Math.floor(cssH * this._cssScale)}px`;
             this._rowCache = new Array(rows);
+            this._rowGraphemes = new Array(rows);
+            this._rowUlColors = new Array(rows);
             this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            this._ctx.fillStyle = this._theme.background;
+            this._ctx.fillStyle = this._lastFrameMeta && this._lastFrameMeta.reverseVideo
+                ? this._theme.foreground
+                : this._theme.background;
             this._ctx.fillRect(0, 0, cssW, cssH);
         }
         return { cssW, cssH, changed };
@@ -581,9 +592,10 @@ export class CanvasRenderer {
         };
     }
 
-    _resolveColor(kind, r, g, b, isFg, isBold) {
+    _resolveColor(kind, r, g, b, isFg, isBold, reverseVideo = false) {
         if (kind === 0) {
-            return isFg ? this._theme.foreground : this._theme.background;
+            const useFg = reverseVideo ? !isFg : isFg;
+            return useFg ? this._theme.foreground : this._theme.background;
         }
         if (kind === 1) {
             const idx = isFg && isBold && this._boldIsBright && r < 8 ? r + 8 : r;
@@ -592,15 +604,15 @@ export class CanvasRenderer {
         return `rgb(${r},${g},${b})`;
     }
 
-    _resolveForeground(w1, w2, attrs) {
+    _resolveForeground(w1, w2, attrs, reverseVideo = false) {
         if ((attrs & 32) !== 0) {
-            return this._resolveColor(w2 & 0xff, (w2 >>> 8) & 0xff, (w2 >>> 16) & 0xff, (w2 >>> 24) & 0xff, false, false);
+            return this._resolveColor(w2 & 0xff, (w2 >>> 8) & 0xff, (w2 >>> 16) & 0xff, (w2 >>> 24) & 0xff, false, false, reverseVideo);
         }
         const fgKind = w1 & 0xff;
         if (fgKind === 0) {
-            return this._theme.foreground;
+            return reverseVideo ? this._theme.background : this._theme.foreground;
         }
-        return this._resolveColor(fgKind, (w1 >>> 8) & 0xff, (w1 >>> 16) & 0xff, (w1 >>> 24) & 0xff, true, (attrs & 1) !== 0);
+        return this._resolveColor(fgKind, (w1 >>> 8) & 0xff, (w1 >>> 16) & 0xff, (w1 >>> 24) & 0xff, true, (attrs & 1) !== 0, reverseVideo);
     }
 
     _rowSelectionBounds(absRow, cols) {
@@ -856,7 +868,10 @@ export class CanvasRenderer {
         const y = this._padY + rowIndex * ch;
         const totalW = this._cols * cw;
         const rowRight = padX + totalW;
-        const defaultBg = this._theme.background;
+        const rev = Boolean(meta.reverseVideo);
+        const defaultBg = rev ? this._theme.foreground : this._theme.background;
+        const rowGraphemes = this._rowGraphemes[rowIndex] || null;
+        const rowUlColors = this._rowUlColors[rowIndex] || null;
 
         let activeFill = defaultBg;
         const setFill = (color) => {
@@ -880,6 +895,7 @@ export class CanvasRenderer {
             ? rowIndex
             : meta.scrollbackLen - meta.scrollOffset + rowIndex;
         const selBounds = this._rowSelectionBounds(absRow, cols);
+        const hoveredLink = this._hoveredLink && this._hoveredLink.absRow === absRow ? this._hoveredLink : null;
 
         let bgRunColor = null;
         let bgRunStart = 0;
@@ -923,12 +939,12 @@ export class CanvasRenderer {
             const attrs = w3 & 0xffff;
             let bg;
             if ((attrs & 32) !== 0) {
-                bg = this._resolveColor(w1 & 0xff, (w1 >>> 8) & 0xff, (w1 >>> 16) & 0xff, (w1 >>> 24) & 0xff, true, (attrs & 1) !== 0);
+                bg = this._resolveColor(w1 & 0xff, (w1 >>> 8) & 0xff, (w1 >>> 16) & 0xff, (w1 >>> 24) & 0xff, true, (attrs & 1) !== 0, rev);
             } else {
                 const bgKind = w2 & 0xff;
                 bg = bgKind === 0
                     ? defaultBg
-                    : this._resolveColor(bgKind, (w2 >>> 8) & 0xff, (w2 >>> 16) & 0xff, (w2 >>> 24) & 0xff, false, false);
+                    : this._resolveColor(bgKind, (w2 >>> 8) & 0xff, (w2 >>> 16) & 0xff, (w2 >>> 24) & 0xff, false, false, rev);
             }
 
             if (bg !== defaultBg) {
@@ -1044,18 +1060,19 @@ export class CanvasRenderer {
                 continue;
             }
             const attrs = w3 & 0xffff;
-            if ((attrs & 136) !== 0) {
+            if ((attrs & 392) !== 0 || (hoveredLink && (attrs & 4096) !== 0 && c >= hoveredLink.startCol && c <= hoveredLink.endCol)) {
                 hasDecorations = true;
             }
-            if ((attrs & 64) !== 0 || cp < 32) {
+            const isGrapheme = (cp & 0x80000000) !== 0;
+            if ((attrs & 64) !== 0 || (!isGrapheme && cp < 32)) {
                 flushRun();
                 continue;
             }
-            if (cp === 32) {
+            if (!isGrapheme && cp === 32) {
                 if (width === 1 && runText.length > 0 && runEnd === c) {
                     const fontIdx = ((attrs & 1) !== 0 ? 1 : 0) | ((attrs & 4) !== 0 ? 2 : 0);
                     const alpha = (attrs & 2) !== 0 ? 0.55 : 1;
-                    const fg = this._resolveForeground(w1, w2, attrs);
+                    const fg = this._resolveForeground(w1, w2, attrs, rev);
                     if (fontIdx === runFontIdx && alpha === runAlpha && fg === runFg) {
                         pendingSpaces++;
                         runEnd = c + 1;
@@ -1068,8 +1085,8 @@ export class CanvasRenderer {
 
             const fontIdx = ((attrs & 1) !== 0 ? 1 : 0) | ((attrs & 4) !== 0 ? 2 : 0);
             const alpha = (attrs & 2) !== 0 ? 0.55 : 1;
-            const fg = this._resolveForeground(w1, w2, attrs);
-            if (width === 1 && cp >= 33 && cp <= 126) {
+            const fg = this._resolveForeground(w1, w2, attrs, rev);
+            if (!isGrapheme && width === 1 && cp >= 33 && cp <= 126) {
                 if (runText.length > 0 && runEnd === c && fontIdx === runFontIdx && alpha === runAlpha && fg === runFg) {
                     if (pendingSpaces > 0) {
                         runText += pendingSpaces === 1 ? " " : " ".repeat(pendingSpaces);
@@ -1086,6 +1103,13 @@ export class CanvasRenderer {
                     runFg = fg;
                     runAlpha = alpha;
                     pendingSpaces = 0;
+                }
+            } else if (isGrapheme) {
+                flushRun();
+                const cluster = rowGraphemes ? rowGraphemes.get(cp & 0x7fffffff) : "";
+                if (cluster) {
+                    applyGlyphState(fontIdx, fg, alpha);
+                    ctx.fillText(cluster, padX + c * cw, baseline);
                 }
             } else {
                 flushRun();
@@ -1113,20 +1137,71 @@ export class CanvasRenderer {
 
         const ulY = y + ch - 2;
         const stY = y + Math.floor(ch * 0.52);
+        const olY = y + 1;
         let ulColor = null;
+        let ulStyle = 0;
         let ulStart = 0;
         let ulEnd = 0;
         let stColor = null;
         let stStart = 0;
         let stEnd = 0;
+        let olColor = null;
+        let olStart = 0;
+        let olEnd = 0;
 
         const flushUl = () => {
             if (ulColor === null) {
                 return;
             }
-            setFill(ulColor);
-            ctx.fillRect(padX + ulStart * cw, ulY, (ulEnd - ulStart) * cw, 1);
+            const ux = padX + ulStart * cw;
+            const uw = (ulEnd - ulStart) * cw;
+            if (ulStyle === 2) {
+                setFill(ulColor);
+                ctx.fillRect(ux, ulY - 2, uw, 1);
+                ctx.fillRect(ux, ulY, uw, 1);
+            } else if (ulStyle === 3) {
+                const half = Math.max(2, cw * 0.25);
+                const midY = ulY - 0.5;
+                const amp = 1.25;
+                ctx.strokeStyle = ulColor;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(ux, midY);
+                let px = ux;
+                let dir = -1;
+                const endX = ux + uw;
+                while (px < endX) {
+                    const nextX = Math.min(endX, px + half);
+                    const ctrlX = (px + nextX) * 0.5;
+                    ctx.quadraticCurveTo(ctrlX, midY + dir * amp, nextX, midY);
+                    px = nextX;
+                    dir = -dir;
+                }
+                ctx.stroke();
+            } else if (ulStyle === 4 || ulStyle === 5) {
+                const hasDash = typeof ctx.setLineDash === "function";
+                ctx.strokeStyle = ulColor;
+                ctx.lineWidth = 1;
+                if (hasDash) {
+                    ctx.setLineDash(
+                        ulStyle === 4
+                            ? [1, 2]
+                            : [Math.max(2, cw * 0.5), Math.max(2, cw * 0.3)],
+                    );
+                }
+                ctx.beginPath();
+                ctx.moveTo(ux, ulY + 0.5);
+                ctx.lineTo(ux + uw, ulY + 0.5);
+                ctx.stroke();
+                if (hasDash) {
+                    ctx.setLineDash([]);
+                }
+            } else {
+                setFill(ulColor);
+                ctx.fillRect(ux, ulY, uw, 1);
+            }
             ulColor = null;
+            ulStyle = 0;
         };
 
         const flushSt = () => {
@@ -1136,6 +1211,15 @@ export class CanvasRenderer {
             setFill(stColor);
             ctx.fillRect(padX + stStart * cw, stY, (stEnd - stStart) * cw, 1);
             stColor = null;
+        };
+
+        const flushOl = () => {
+            if (olColor === null) {
+                return;
+            }
+            setFill(olColor);
+            ctx.fillRect(padX + olStart * cw, olY, (olEnd - olStart) * cw, 1);
+            olColor = null;
         };
 
         for (let c = 0; c < cols; c++) {
@@ -1159,16 +1243,27 @@ export class CanvasRenderer {
             }
             const span = width === 2 ? 2 : 1;
             const attrs = w3 & 0xffff;
-            const hasUl = (attrs & 8) !== 0;
+            const hasAttrUl = (attrs & 8) !== 0;
+            const isHoveredLink = Boolean(
+                hoveredLink && (attrs & 4096) !== 0 && c >= hoveredLink.startCol && c <= hoveredLink.endCol,
+            );
+            const hasUl = hasAttrUl || isHoveredLink;
             const hasSt = (attrs & 128) !== 0;
-            const fg = hasUl || hasSt ? this._resolveForeground(w1, w2, attrs) : null;
+            const hasOl = (attrs & 256) !== 0;
+            const fg = hasUl || hasSt || hasOl ? this._resolveForeground(w1, w2, attrs, rev) : null;
 
             if (hasUl) {
-                if (ulColor === fg && ulEnd === c) {
+                const nextStyle = hasAttrUl ? (((attrs >>> 9) & 7) || 1) : 1;
+                const ulSpec = hasAttrUl && rowUlColors ? rowUlColors.get(c) : null;
+                const nextUlColor = ulSpec
+                    ? this._resolveColor(ulSpec.kind, ulSpec.r, ulSpec.g, ulSpec.b, true, false, rev)
+                    : fg;
+                if (ulColor === nextUlColor && ulStyle === nextStyle && ulEnd === c) {
                     ulEnd = c + span;
                 } else {
                     flushUl();
-                    ulColor = fg;
+                    ulColor = nextUlColor;
+                    ulStyle = nextStyle;
                     ulStart = c;
                     ulEnd = c + span;
                 }
@@ -1188,9 +1283,23 @@ export class CanvasRenderer {
             } else {
                 flushSt();
             }
+
+            if (hasOl) {
+                if (olColor === fg && olEnd === c) {
+                    olEnd = c + span;
+                } else {
+                    flushOl();
+                    olColor = fg;
+                    olStart = c;
+                    olEnd = c + span;
+                }
+            } else {
+                flushOl();
+            }
         }
         flushUl();
         flushSt();
+        flushOl();
     }
 
     _paintCursor(meta) {
@@ -1225,13 +1334,25 @@ export class CanvasRenderer {
         } else {
             ctx.fillStyle = this._theme.cursor;
             ctx.fillRect(x, y, cursorW, ch);
-            if (cell && cell.cp > 32 && (cell.attrs & 64) === 0) {
-                const accent = this._theme.cursorAccent;
-                if (!(span === 1 && isGeometricCodepoint(cell.cp) && this._drawGeometricGlyph(ctx, cell.cp, x, y, cw, ch, accent))) {
-                    const fontIdx = ((cell.attrs & 1) !== 0 ? 1 : 0) | ((cell.attrs & 4) !== 0 ? 2 : 0);
-                    ctx.fillStyle = accent;
-                    ctx.font = this._fontCache[fontIdx];
-                    ctx.fillText(String.fromCodePoint(cell.cp), x, y + Math.floor(ch * 0.78));
+            if (cell && (cell.attrs & 64) === 0) {
+                const isGrapheme = (cell.cp & 0x80000000) !== 0;
+                if (isGrapheme) {
+                    const rowGraphemes = this._rowGraphemes[meta.cursorRow];
+                    const cluster = rowGraphemes ? rowGraphemes.get(cell.cp & 0x7fffffff) : "";
+                    if (cluster) {
+                        const fontIdx = ((cell.attrs & 1) !== 0 ? 1 : 0) | ((cell.attrs & 4) !== 0 ? 2 : 0);
+                        ctx.fillStyle = this._theme.cursorAccent;
+                        ctx.font = this._fontCache[fontIdx];
+                        ctx.fillText(cluster, x, y + Math.floor(ch * 0.78));
+                    }
+                } else if (cell.cp > 32) {
+                    const accent = this._theme.cursorAccent;
+                    if (!(span === 1 && isGeometricCodepoint(cell.cp) && this._drawGeometricGlyph(ctx, cell.cp, x, y, cw, ch, accent))) {
+                        const fontIdx = ((cell.attrs & 1) !== 0 ? 1 : 0) | ((cell.attrs & 4) !== 0 ? 2 : 0);
+                        ctx.fillStyle = accent;
+                        ctx.font = this._fontCache[fontIdx];
+                        ctx.fillText(String.fromCodePoint(cell.cp), x, y + Math.floor(ch * 0.78));
+                    }
                 }
             }
         }
@@ -1245,7 +1366,7 @@ export class CanvasRenderer {
         const trackH = this._rows * this._cellHeight;
         const trackW = this._scrollbarWidth - 2;
 
-        ctx.fillStyle = this._theme.background;
+        ctx.fillStyle = meta.reverseVideo ? this._theme.foreground : this._theme.background;
         ctx.fillRect(trackX, 0, Math.max(this._scrollbarWidth, this._cssWidth - trackX), Math.max(trackH + this._padY * 2, this._cssHeight));
 
         if (meta.altScreen || meta.scrollbackLen === 0) {
@@ -1266,10 +1387,14 @@ export class CanvasRenderer {
     }
 
     renderFrame(frame, forceRepaintAll = false) {
+        const prevMeta = this._lastFrameMeta;
+        const reverseChanged = Boolean(prevMeta && Boolean(prevMeta.reverseVideo) !== Boolean(frame.reverseVideo));
+        const fullPaint = forceRepaintAll || reverseChanged;
+        const frameBg = frame.reverseVideo ? this._theme.foreground : this._theme.background;
         const resized = this.resizeCanvas(frame.cols, frame.rows, window.devicePixelRatio || 1);
-        if (forceRepaintAll && !resized.changed) {
+        if ((fullPaint && !resized.changed) || (resized.changed && frame.reverseVideo)) {
             const ctx = this._ctx;
-            ctx.fillStyle = this._theme.background;
+            ctx.fillStyle = frameBg;
             if (this._padY > 0) {
                 ctx.fillRect(0, 0, this._cssWidth, this._padY);
             }
@@ -1285,18 +1410,33 @@ export class CanvasRenderer {
         }
         rowsToRepaint.add(frame.cursorRow);
 
+        const frameGraphemes = frame.graphemes && frame.graphemes.size > 0 ? frame.graphemes : null;
         for (const r of frame.dirtyRows) {
             this._rowCache[r.rowIndex] = r;
+            this._rowGraphemes[r.rowIndex] = frameGraphemes;
+            this._rowUlColors[r.rowIndex] = null;
             rowsToRepaint.add(r.rowIndex);
         }
+        if (frame.ulColors && frame.ulColors.size > 0 && frame.dirtyRows.length > 0) {
+            for (const [key, color] of frame.ulColors) {
+                const rowIdx = key >>> 16;
+                if (rowIdx >= 0 && rowIdx < frame.rows) {
+                    let map = this._rowUlColors[rowIdx];
+                    if (!map) {
+                        map = new Map();
+                        this._rowUlColors[rowIdx] = map;
+                    }
+                    map.set(key & 0xffff, color);
+                }
+            }
+        }
 
-        if (forceRepaintAll) {
+        if (fullPaint) {
             for (let i = 0; i < frame.rows; i++) {
                 rowsToRepaint.add(i);
             }
         }
 
-        const prevMeta = this._lastFrameMeta;
         const cursorMoved =
             !this._lastCursor ||
             this._lastCursor.row !== frame.cursorRow ||

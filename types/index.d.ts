@@ -54,6 +54,26 @@ export interface TermiganState {
 	focused: boolean;
 }
 
+export interface TermiganLinkClickEvent {
+	url: string;
+	id: string;
+	event: MouseEvent;
+}
+
+export interface TermiganClipboardWriteEvent {
+	selection: string;
+	text: string;
+}
+
+export type TermiganPromptMarkKind = "A" | "B" | "C" | "D";
+
+export interface TermiganPromptMark {
+	kind: TermiganPromptMarkKind;
+	exitCode: number | null;
+	row: number;
+	col: number;
+}
+
 export type TermiganUnsubscribe = () => boolean;
 
 export type TermiganDetach = () => void;
@@ -108,6 +128,10 @@ export interface TermiganViewer {
 	onExpandedChange(fn: (expanded: boolean) => void): TermiganUnsubscribe;
 	onTitleChange(fn: (title: string) => void): TermiganUnsubscribe;
 	onBell(fn: () => void): TermiganUnsubscribe;
+	onLinkClick(fn: (detail: TermiganLinkClickEvent) => void): TermiganUnsubscribe;
+	onClipboardWrite(fn: (detail: TermiganClipboardWriteEvent) => void): TermiganUnsubscribe;
+	onCommandMark(fn: (mark: TermiganPromptMark) => void): TermiganUnsubscribe;
+	getPromptMarks(): TermiganPromptMark[];
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;

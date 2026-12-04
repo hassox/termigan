@@ -29,5 +29,5 @@ files:
 - [x] Requirements updated in `docs/requirements/`
 - [x] Failing/visual tests written first
 - [x] Implementation complete
-- [ ] `make test` and `make test-pack` pass
-- [ ] `.agents/brain/` notes updated
+- [x] `make test` and `make test-pack` pass
+- [x] `.agents/brain/` notes updated

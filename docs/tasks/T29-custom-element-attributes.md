@@ -30,4 +30,4 @@ files:
 - [x] Failing tests written first
 - [x] Implementation complete
 - [x] `make build`, `make test-unit`, `node tests/wave2-selection-element.test.mjs`, and `make test-pack` pass
-- [ ] Public docs (`docs/api.md`) and `.agents/brain/` notes updated (`types/index.d.ts` updated; `docs/api.md` and `.agents/brain/` deferred to Wave 2 coordinator merge per track file ownership)
+- [x] Public docs (`docs/api.md`) and `.agents/brain/` notes updated

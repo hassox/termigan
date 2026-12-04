@@ -35,5 +35,5 @@ Modern shells emit `OSC 133 ; A | B | C | D` semantic prompt markers (prompt sta
 - [x] TLA+ models pass `make models` (scratch `Wave2Osc133.tla` verified with `everystate 0.4.6`; repo `.tla` untouched by Track 4)
 - [x] Failing tests written first (`tests/wave2-osc.test.mjs`)
 - [x] Implementation matches verified model (`core/PromptMarks.roc`, `core/Terminal.roc`, `app/main.roc`, `platform/main.roc`, `platform/host.c`)
-- [ ] `make test` and `make test-pack` pass (Track 4 verified `fmt-check`, `check`, `test-roc`, `build`, strict `clang -Wall -Wextra -Werror`, `test-wasm`, `tests/wave2-osc.test.mjs`; full `make test` and `make test-pack` run during Wave 2 merge)
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated (coordinator wires `web/` and `types/index.d.ts` during Wave 2 merge using Track 4 snippets)
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated

@@ -254,6 +254,30 @@ export function parseCssColorToRgb(color, fallback) {
     return fallback;
 }
 
+function decodePromptMarksBytes(bytes) {
+    if (bytes.byteLength < 4) {
+        return [];
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const count = view.getUint32(0, true);
+    const marks = [];
+    for (let i = 0; i < count; i++) {
+        const off = 4 + i * 20;
+        if (off + 20 > bytes.byteLength) {
+            break;
+        }
+        const kind = String.fromCharCode(view.getUint8(off));
+        const hasExit = view.getUint8(off + 1) !== 0;
+        const exitCode = hasExit ? view.getInt32(off + 4, true) : null;
+        const rowLo = view.getUint32(off + 8, true);
+        const rowHi = view.getUint32(off + 12, true);
+        const row = rowHi * 0x100000000 + rowLo;
+        const col = view.getUint32(off + 16, true);
+        marks.push({ kind, exitCode, row, col });
+    }
+    return marks;
+}
+
 export function encodeModifiers({ shift = false, alt = false, ctrl = false, meta = false } = {}) {
     return (shift ? 1 : 0) | (alt ? 2 : 0) | (ctrl ? 4 : 0) | (meta ? 8 : 0);
 }
@@ -428,6 +452,77 @@ export class WasmTerminalEngine {
         );
         const bytes = this._readAndFreeOut(outLen);
         return textDecoder.decode(bytes);
+    }
+
+    getHyperlinkAt(absRow, col) {
+        if (this._disposed) {
+            return null;
+        }
+        const outLen = this._exports.term_get_hyperlink(this._handle, absRow >>> 0, col >>> 0);
+        const bytes = this._readAndFreeOut(outLen);
+        if (bytes.byteLength === 0) {
+            return null;
+        }
+        const sep = bytes.indexOf(0);
+        if (sep < 0) {
+            return null;
+        }
+        return {
+            id: textDecoder.decode(bytes.subarray(0, sep)),
+            url: textDecoder.decode(bytes.subarray(sep + 1)),
+        };
+    }
+
+    takeClipboardWrites() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_take_osc52(this._handle);
+        const bytes = this._readAndFreeOut(outLen);
+        if (bytes.byteLength < 4) {
+            return [];
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const count = view.getUint32(0, true);
+        const out = [];
+        let offset = 4;
+        for (let i = 0; i < count; i++) {
+            if (offset + 2 > bytes.byteLength) {
+                break;
+            }
+            const selLen = view.getUint16(offset, true);
+            offset += 2;
+            if (offset + selLen + 4 > bytes.byteLength) {
+                break;
+            }
+            const selection = textDecoder.decode(bytes.subarray(offset, offset + selLen));
+            offset += selLen;
+            const textLen = view.getUint32(offset, true);
+            offset += 4;
+            if (offset + textLen > bytes.byteLength) {
+                break;
+            }
+            const text = textDecoder.decode(bytes.subarray(offset, offset + textLen));
+            offset += textLen;
+            out.push({ selection, text });
+        }
+        return out;
+    }
+
+    getPromptMarks() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_get_prompt_marks(this._handle);
+        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
+    }
+
+    takePromptMarks() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_take_prompt_marks(this._handle);
+        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
     }
 
     liveBytes() {

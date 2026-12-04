@@ -1,6 +1,6 @@
 # Termigan architecture
 
-Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 228,133 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
+Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 373,252 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
 
 ## Four-layer boundary
 
@@ -17,7 +17,7 @@ Browser Shell (web/)
     |-- web/canvas-renderer.js      2D canvas painting, row cache, DPR and CSS scaling
     |-- web/wasm-bridge.js          WebAssembly module cache, byte staging, frame decoding
     |
-    |  18 exported term_* functions over WASM linear memory
+    |  22 exported term_* functions over WASM linear memory
     v
 C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platform/glue_c_abi.roc)
     |-- roc glue generated ABI header (platform/targets/wasm32/roc_abi.h)
@@ -29,14 +29,17 @@ C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platfor
 Pure Roc VT Engine (app/main.roc, core/)
     |-- core/Parser.roc             opaque streaming UTF-8, CSI (: subparams), ESC, and OSC parser
     |-- core/Scrollback.roc         opaque O(1) ring-buffer scrollback with monotonic eviction count
+    |-- core/Graphemes.roc          opaque bounded grapheme cluster side table
+    |-- core/Hyperlinks.roc         opaque OSC 8 link/span table and OSC 52 base64 decoder
+    |-- core/PromptMarks.roc        opaque OSC 133 semantic prompt mark buffer
     |-- core/KeyboardProtocol.roc   opaque bounded per-screen Kitty stacks and modifyOtherKeys state
-    |-- core/Terminal.roc           opaque normal and alternate screens, scrollback, text extraction
-    |-- core/Codepoint.roc          cell width, DEC special graphics, and UTF-8 encoding
-    |-- core/Style.roc              SGR attribute/color parsing and bit flags
+    |-- core/Terminal.roc           opaque normal and alternate screens, tab stops, DECSTR, text extraction
+    |-- core/Codepoint.roc          Unicode 16.0 EAW/emoji cell width, DEC special graphics, UTF-8 codec
+    |-- core/Style.roc              SGR attribute/color parsing, underline styles/colors, overline
     |-- core/Reflow.roc             logical line unwrap and rewrap across resize
-    |-- core/Modes.roc              DEC private modes modeled as closed tag unions
+    |-- core/Modes.roc              DEC private modes (incl. reverse video ?5) as closed tag unions
     |-- core/KeyEncoder.roc         mode-aware key, paste, mouse, and wheel encoders
-    |-- core/FrameCodec.roc         binary dirty-row frame projection
+    |-- core/FrameCodec.roc         binary dirty-row frame projection with optional trailing tables
 ```
 
 ### Host page
@@ -50,7 +53,7 @@ The modules in `web/` translate between browser DOM events and binary engine buf
 - **[web/termigan.js](../web/termigan.js)** mounts `<div class="termigan-root">`, a `<canvas>`, and a hidden `<textarea class="termigan-input">`. It attaches `ResizeObserver`, tracks `document.fonts` load completion and inline/expanded `devicePixelRatio` changes, batches frame flushes with `requestAnimationFrame`, deduplicates mouse drag and `?1003h` hover motion, suppresses `contextmenu` during mouse mode unless `Shift` is held, handles word and line selection, syncs default theme fg/bg RGB colors into WASM, guards `TermiganViewerElement` for SSR/Node imports, and toggles full-window expansion with `popover="manual"` and `showPopover()`.
 - **[web/viewport-controller.js](../web/viewport-controller.js)** implements `mirror` and `fit` size policies and clamps grid dimensions to `1..=1024` columns and `2..=512` rows without `| 0` overflow. In `mirror` mode, it keeps the remote columns and rows fixed and lowers the font size down to `minFontSize`. It then applies a CSS scale factor at or below `1` so outer scrollbars never appear, and it never emits `onResize`. It forwards normal-screen wheel events when mouse mode is active unless `Shift` is held, and adjusts `scrollOffset` as new normal-screen scrollback lines arrive so a scrolled-up reader stays pinned to the same lines.
 - **[web/input-controller.js](../web/input-controller.js)** tracks three focus states, `unfocused`, `focused`, and `composing`. It enforces IME composition boundaries, suppresses stray `<textarea>` `input` events after host-claimed `keydown` events, and routes platform copy and paste shortcuts before VT encoding.
-- **[web/canvas-renderer.js](../web/canvas-renderer.js)** caches decoded row arrays, re-measures font metrics on WebFont load (`refreshBaseMetrics`), and repaints only dirty rows, cursor rows, and selection changes (forcing a full engine frame whenever `resizeCanvas` wipes `_rowCache`). CSS `transform: scale(...)` keeps the canvas's unscaled layout box and triggers parent scrollbars. Instead, `CanvasRenderer` sets `canvas.style.width` and `canvas.style.height` directly and keeps full device-pixel-ratio resolution on the canvas bitmap.
+- **[web/canvas-renderer.js](../web/canvas-renderer.js)** caches decoded row arrays alongside per-row grapheme and sparse underline-color maps, re-measures font metrics on WebFont load (`refreshBaseMetrics`), draws all 128 Box Drawing (`U+2500..U+257F`), 32 Block Elements (`U+2580..U+259F`), and 5 Powerline (`U+E0B0..U+E0B4`) glyphs geometrically snapped to physical device pixels, renders extended underline styles (`4:1..4:5`), `SGR 58` underline colors, overlines (`SGR 53`), `DECSCNM` reverse video (`?5h/l`), hovered `OSC 8` link underlines, and wide/styled/blinking cursors (honoring `prefers-reduced-motion: reduce`). It sizes `<canvas>` via `canvas.style.width` and `canvas.style.height` directly instead of CSS `transform: scale(...)` so `"mirror"` mode keeps zero layout overflow.
 - **[web/wasm-bridge.js](../web/wasm-bridge.js)** compiles via `WebAssembly.compileStreaming` (falling back to `arrayBuffer()` + `WebAssembly.compile`), caches `WebAssembly.Module` objects by URL while evicting rejected promises for retry, parses CSS hex/`rgb()`/`rgba()` theme colors, and stages input bytes into linear memory through `term_alloc_in`. After a WebAssembly call returns, it copies `Uint8Array` bytes out from `term_out_ptr()` and releases them with `term_out_free()`.
 
 ### C99 allocator host and Roc platform
@@ -89,8 +92,8 @@ As recorded in [decisions/0001-roc-wasm-architecture.md](decisions/0001-roc-wasm
 
 Instead, `FrameCodec.encode_frame` writes one compact little-endian byte array per `requestAnimationFrame` flush, and `decodeFrame` in [web/wasm-bridge.js](../web/wasm-bridge.js) reads it with `DataView`:
 
-- **44-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte (`28`), `cursorStyle` (`29`), `mouseMode` (`30`: `0` = `Off`, `1` = `Click`, `2` = `ButtonMotion`, `3` = `AnyMotion`), one reserved byte (`31`), `titleSeq` (`32..35`), `bellSeq` (`36..39`), and `evictedCount` (`40..43`). The mode flag byte packs `cursorVisible` (`1`), `altScreen` (`2`), `appCursorKeys` (`4`), `bracketedPaste` (`8`), `mouseActive` (`16`), `sgrMouse` (`32`), `syncOutput` (`64`, `DEC ?2026`), and `focusReporting` (`128`, `DEC ?1004`).
-- **Dirty rows (flat typed buffers).** Only dirty rows follow the header unless the viewport is scrolled back or forced full. Each row uses `5 + cols * 16` bytes for a `U32` `rowIndex`, a `U8` wrap flag, and `cols` 16-byte cell records. `decodeFrame` slices each dirty row directly into an aligned `Uint8Array` backed by `Uint32Array` (with `DataView` fallback on big-endian hosts) and exposes `readCell(row, col)` instead of allocating per-cell JS objects. `CanvasRenderer._paintRow` paints in three batched passes (merged background/selection rects, contiguous same-style narrow ASCII `fillText` runs with a 4-entry CSS font cache and zero per-cell `save`/`restore`, and merged underline/strikethrough spans).
+- **44-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte (`28`), `cursorStyle` (`29`), `mouseMode` (`30`: `0` = `Off`, `1` = `Click`, `2` = `ButtonMotion`, `3` = `AnyMotion`), an extended flag byte (`31`: bit `0` = `reverseVideo`, bit `1` = trailing grapheme table, bit `2` = trailing sparse underline color table), `titleSeq` (`32..35`), `bellSeq` (`36..39`), and `evictedCount` (`40..43`). The mode flag byte packs `cursorVisible` (`1`), `altScreen` (`2`), `appCursorKeys` (`4`), `bracketedPaste` (`8`), `mouseActive` (`16`), `sgrMouse` (`32`), `syncOutput` (`64`, `DEC ?2026`), and `focusReporting` (`128`, `DEC ?1004`).
+- **Dirty rows and optional trailing tables.** Only dirty rows follow the header unless the viewport is scrolled back or forced full. Each row uses `5 + cols * 16` bytes for a `U32` `rowIndex`, a `U8` wrap flag, and `cols` 16-byte cell records (cells referencing multi-codepoint grapheme clusters set `cp` bit `31`, `0x80000000 | localIdx`). `attrs : U16` packs standard SGR bits `0..7`, overline bit `8` (`256`), underline style bits `9..11` (`0x0e00`), and `OSC 8` hyperlink bit `12` (`4096`). When `extFlags` bits `1` or `2` are set, a length-prefixed UTF-8 grapheme table and/or sparse `(rowIdx: u16, colIdx: u16, kind, r, g, b)` underline-color table follow the dirty rows. `decodeFrame` slices each dirty row directly into an aligned `Uint8Array` backed by `Uint32Array` (with `DataView` fallback on big-endian hosts) and exposes `readCell(row, col)`.
 
 ## Formally verified gateway models
 
@@ -99,7 +102,7 @@ Termigan models every component boundary as a state chart and verifies it in TLA
 | Gateway | TLA+ model | Generated states | Distinct states | Max depth | Checked invariants |
 |---|---|---:|---:|---:|---|
 | Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 14,757 | 2,700 | 25 | `TypeOK`, `Utf8Consistency`, `Utf8EscEmitsReplacement`, `SubparamConsistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
-| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 4,232,785 | 87,696 | 20 | 14 invariants incl. `DimensionsInBounds`, `GridAreaBounded`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback`, `RingHeadValid`, `EvictedMonotonic`, `ClearOnAltNeverMutatesScrollback`, `WidePadRequiresMinWidth` |
+| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 19,317,631 | 353,934 | 20 | 18 invariants incl. `DimensionsInBounds`, `GridAreaBounded`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback`, `RingHeadValid`, `EvictedMonotonic`, `ClearOnAltNeverMutatesScrollback`, `WidePadRequiresMinWidth`, grapheme pool & tab-stop invariants |
 | Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 48,241 | 5,616 | 16 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose`, plus 7 segregated free-bin, bitmap, coalescing, and overflow-trap invariants |
 | Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 20,269,441 | 705,024 | 19 | 14 invariants incl. `DimensionsBounded`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen`, `FontSizesBounded`, `ThemeColorsSynced`, `FontCacheConsistent`, `NonLayoutSettersNeverResize`, `DisposedNeverMutates` |
 | Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 25,877,796 | 720,577 | 16 | 19 invariants incl. `BracketedPasteSanitized`, `RawPastePreservesBytes`, mouse motion/contextmenu invariants, and 6 Kitty keyboard / `modifyOtherKeys` protocol invariants |

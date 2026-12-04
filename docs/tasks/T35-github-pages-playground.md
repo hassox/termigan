@@ -34,4 +34,4 @@ Evaluating Termigan currently requires cloning the repository and starting the l
 - [x] Playground built and tested locally in Chromium
 - [x] GitHub Pages workflow configured
 - [x] `README.md` linked and `make test-pack` passes
-- [ ] `.agents/brain/` notes updated
+- [x] `.agents/brain/` notes updated

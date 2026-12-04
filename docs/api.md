@@ -58,20 +58,20 @@ Creates one terminal viewer instance inside `container`, instantiates one WebAss
 
 ### write(bytes)
 
-Writes VT output into the WebAssembly engine and drains any replies queued by device queries. When replies exist, it emits `"input"` synchronously before it schedules a frame render on the next animation frame.
+Writes VT output into the WebAssembly engine and drains any replies queued by device queries, plus queued OSC 52 clipboard writes and OSC 133 shell integration prompt marks. When replies exist, it emits `"input"` synchronously, followed by `"clipboardWrite"` and `"commandMark"` events, before scheduling a frame render on the next animation frame.
 
 - **Parameters.** `bytes` accepts a UTF-8 `string`, `Uint8Array`, `ArrayBuffer`, or array-like byte sequence accepted by `new Uint8Array(bytes)`.
 - **Returns.** `undefined`. No-op after `dispose()`.
 
 ### reset()
 
-Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `scrollbackCap`. Clears any active selection, sets `scrollbackLen` and `scrollOffset` to `0`, and schedules a full frame render.
+Resets the WebAssembly terminal engine and keeps current `cols`, `rows`, and `scrollbackCap`. Clears any active selection, hovered OSC 8 hyperlink, retained OSC 133 prompt marks, and queued OSC 52 clipboard writes, sets `scrollbackLen` and `scrollOffset` to `0`, and schedules a full frame render.
 
 - **Returns.** `undefined`. No-op after `dispose()`.
 
 ### dispose()
 
-Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, disconnects `ResizeObserver`, removes DOM, `window`, `document.fonts` (`"loadingdone"`), `matchMedia` DPR, `contextmenu`, and `mouseleave` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
+Destroys the viewer instance. Cancels any queued `requestAnimationFrame`, stops any active cursor blink timer, disconnects `ResizeObserver`, removes DOM, `window` (`mousemove`, `mouseup`, `resize`, `keydown`, `keyup`, `blur`), `document.fonts` (`"loadingdone"`), `matchMedia` DPR, `contextmenu`, and `mouseleave` listeners, frees the WebAssembly terminal handle, and removes `element` from the DOM. Repeated calls have no effect.
 
 - **Returns.** `undefined`.
 
@@ -192,9 +192,15 @@ Other strings, such as empty strings and unrecognized key names, encode to `Uint
 
 ### getSelectedText()
 
-Extracts the active mouse selection from the WebAssembly engine. It joins soft-wrapped rows without newlines and trims spaces at the ends of unwrapped rows.
+Extracts the active mouse selection from the WebAssembly engine. It joins soft-wrapped rows without newlines, preserves grapheme clusters, and trims spaces at the ends of unwrapped rows. Active selections shift automatically as scrollback rows evict, double-click selects whole words by grid column across wide glyphs and grapheme clusters, and triple-click selects full soft-wrapped logical lines.
 
 - **Returns.** `string`. Returns `""` when no selection is active.
+
+### getPromptMarks()
+
+Returns all retained `OSC 133` normal-screen shell integration marks that have not been evicted from scrollback (capped at 1,024 marks). Each mark has `{ kind: "A" | "B" | "C" | "D", exitCode: number | null, row: number, col: number }`, where `row` is a monotonic row index anchored to `evictedCount + scrollbackLen + cursorRow`.
+
+- **Returns.** `TermiganPromptMark[]`. Returns `[]` after `dispose()`.
 
 ### getLastCopiedText()
 
@@ -273,6 +279,24 @@ Registers `fn()` to run at frame flush when C0 `BEL` (`0x07`) increments the bel
 
 - **Returns.** Unsubscribe function.
 
+### onLinkClick(fn)
+
+Registers `fn({ url, id, event })` to run when the user left-clicks an `OSC 8` hyperlink while holding `Cmd` (macOS) or `Ctrl` (other platforms). Hovering an `OSC 8` link with that modifier switches the cursor to `"pointer"` and underlines only the hovered link span. Termigan never opens URLs directly; the host controls navigation policy.
+
+- **Returns.** Unsubscribe function.
+
+### onClipboardWrite(fn)
+
+Registers `fn({ selection, text })` to run synchronously inside `write(bytes)` for valid `OSC 52` write requests (strict RFC 4648 base64, capped at 4,096 decoded UTF-8 bytes, queue capped at 16 entries). `OSC 52` clipboard queries (`payload === "?"`) are always ignored and never trigger reads or replies.
+
+- **Returns.** Unsubscribe function.
+
+### onCommandMark(fn)
+
+Registers `fn({ kind, exitCode, row, col })` to run synchronously inside `write(bytes)` when a normal-screen `OSC 133 ; A | B | C | D` shell integration marker arrives. `exitCode` is a signed 32-bit integer on `D` when a strict decimal exit code is supplied, or `null` otherwise.
+
+- **Returns.** Unsubscribe function.
+
 ## attachPtySocket(viewer, socket, options)
 
 ```js
@@ -303,14 +327,19 @@ Optional transport adapter in [web/pty-socket.js](../web/pty-socket.js) (re-expo
 
 ### Attributes
 
-`connectedCallback()` reads these attributes once on element connection. Attribute mutations after connection are not observed.
+`TermiganViewerElement.observedAttributes` observes `cols`, `rows`, `size-mode`, `font-size`, `min-font-size`, `font-family`, and `expanded`. Initial attributes are read in `connectedCallback()`; runtime updates apply immediately once initialization resolves (and any change made while initializing is reconciled when ready).
 
-| Attribute | Option mapped | Default | Parsing |
-|---|---|---|---|
-| `wasm-url` | `wasmUrl` | `new URL("../dist/termigan.wasm", import.meta.url)` | Raw attribute value, or default resolved relative to `web/termigan.js` when absent or empty. |
-| `cols` | `cols` | `80` | `Number(attr) \|\| 80` |
-| `rows` | `rows` | `24` | `Number(attr) \|\| 24` |
-| `font-size` | `fontSize` | `13` | `Number(attr) \|\| 13` |
+| Attribute | Option / Method mapped | Observed | Default | Parsing |
+|---|---|---|---|---|
+| `wasm-url` | `wasmUrl` | No | `new URL("../dist/termigan.wasm", import.meta.url)` | Raw attribute value, or default resolved relative to `web/termigan.js` when absent or empty. |
+| `scrollback-cap` | `scrollbackCap` | No | `10000` | Non-negative finite integer (truncated); allows `0`. |
+| `cols` | `cols` / `setRemoteSize(cols, null)` | Yes | `80` | `Number(attr) \|\| 80` (clamped `1..=1024`). |
+| `rows` | `rows` / `setRemoteSize(null, rows)` | Yes | `24` | `Number(attr) \|\| 24` (clamped `2..=512`). |
+| `size-mode` | `setSizeMode(mode)` | Yes | `"mirror"` | `"mirror"` or `"fit"` (other values ignored). |
+| `font-size` | `fontSize` / `setFontSize(px)` | Yes | `13` | `Number(attr) \|\| 13`. |
+| `min-font-size` | `minFontSize` / `setMinFontSize(px)` | Yes | `6` | `Number(attr) \|\| 6`. |
+| `font-family` | `fontFamily` / `setFontFamily(family)` | Yes | Default monospace stack | Trimmed non-empty string. |
+| `expanded` | `setExpanded(bool)` | Yes | `false` | Present and not `"false"` -> `true`; absent or `"false"` -> `false`. |
 
 When connected, the element sets `style.display` to `"block"` if unset and sets `style.overflow` to `"hidden"`.
 

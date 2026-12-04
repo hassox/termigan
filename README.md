@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Pure Roc 0.1.0 compiled to a ~228 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
+  Pure Roc 0.1.0 compiled to a ~373 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
 </p>
 
 <p align="center">
@@ -78,7 +78,7 @@ Termigan separates the terminal engine from application policy. Your app owns We
 | Resizing the browser window or dragging splits | `ResizeObserver` rescales `"mirror"` panes live without sending `SIGWINCH`, or reflows soft-wrapped lines and emits `onResize` in `"fit"` mode. |
 | Zooming a terminal to full window | `setExpanded(true)` promotes the existing viewer root into the browser's CSS Top Layer using HTML Popover. Zero reconnects, zero dropped bytes, focus preserved. |
 | Leader keys and browser-reserved chords | `shouldHandleKey` lets your app claim shortcuts before encoding. `sendKey` injects `Ctrl+W` or mode-aware VT keys from host chords or toolbar buttons. |
-| Multiple terminals on one page | Every viewer owns its own ~228 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
+| Multiple terminals on one page | Every viewer owns its own ~373 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
 | Correctness and memory safety | Six component gateways (Roc VT core, WASM memory bridge, JS viewport and input controllers, and `attachPtySocket`) are model-checked in TLA+ with `everystate`, and `dispose()` releases every WebAssembly byte back to zero. |
 
 ## Step-by-Step Guide
