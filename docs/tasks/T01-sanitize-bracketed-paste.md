@@ -2,7 +2,7 @@
 id: T01
 title: Sanitize bracketed paste escape sequences
 priority: P0
-status: todo
+status: done
 area: [core]
 gateways: [G5]
 depends_on: []
@@ -25,10 +25,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ model passes `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave0-paste.md`)
+- [x] State chart updated in `models/` (`models/wave0-paste-chart.md`)
+- [x] TLA+ model passes `make models` (plus scratch `everystate` verification of the `G5` `InputRouting.tla` snippet and exhaustive `PasteEncoder.tla`; `models/InputRouting.tla` merge deferred to coordinator)
+- [x] Failing tests written first (`core/KeyEncoder.roc` `expect` tests and `tests/wave0-paste.test.mjs`)
+- [x] Implementation matches verified model (`core/KeyEncoder.roc`)
+- [x] `make test` and `make test-pack` pass (`make models`, `make fmt-check`, `make check`, `make test-roc`, `make build`, `make test-wasm`, `make test-unit`, `node tests/wave0-paste.test.mjs`, `make test-pack`; browser suite not run in Track 4)
+- [ ] Public docs and `.agents/brain/` notes updated (deferred to coordinator due to Wave 0 file ownership)
