@@ -75,7 +75,8 @@ export class CanvasRenderer {
         this._lastFrameMeta = null;
         this._baseFontSize = this._fontSize;
         this._baseMetrics = this._computeMetrics(this._fontSize);
-        this.setFontSize(this._fontSize);
+        this._cellWidth = this._baseMetrics.cellWidth;
+        this._cellHeight = this._baseMetrics.cellHeight;
     }
 
     _computeMetrics(fontSizePx) {
@@ -103,6 +104,22 @@ export class CanvasRenderer {
             padY: this._padY,
             scrollbarWidth: this._scrollbarWidth,
         };
+    }
+
+    refreshBaseMetrics() {
+        const nextBase = this._computeMetrics(this._baseFontSize);
+        const nextActive = Math.abs(this._fontSize - this._baseFontSize) < 0.05
+            ? nextBase
+            : this._computeMetrics(this._fontSize);
+        const changed =
+            nextBase.cellWidth !== this._baseMetrics.cellWidth ||
+            nextBase.cellHeight !== this._baseMetrics.cellHeight ||
+            nextActive.cellWidth !== this._cellWidth ||
+            nextActive.cellHeight !== this._cellHeight;
+        this._baseMetrics = nextBase;
+        this._cellWidth = nextActive.cellWidth;
+        this._cellHeight = nextActive.cellHeight;
+        return changed;
     }
 
     setFontSize(fontSizePx) {

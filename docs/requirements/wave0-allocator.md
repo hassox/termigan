@@ -1,0 +1,15 @@
+# WASM Allocator Requirements (Wave 0 / T10)
+
+## Gateway G3: WASM Memory Bridge (`platform/host.c`)
+
+- **REQ-070 (Size-segregated explicit free lists).** `platform/host.c` maintains explicit doubly-linked free-list pointers (`free_prev`, `free_next`) inside `BlockHeader`, segregated into power-of-two size-class bins (`free_bins[0..26]`) indexed by a 32-bit occupancy bitmap (`free_bitmap`). `find_free_block` inspects only free blocks and never traverses allocated blocks.
+- **REQ-071 (Bounded lookup with higher-bin guarantee).** `find_free_block(total_size)` computes `start_bin = size_to_bin(total_size)`, inspects at most 16 entries in `free_bins[start_bin]`, and then checks `free_bitmap` for the lowest non-empty bin `b > start_bin`. Any block in a bin `b > start_bin` is guaranteed to satisfy `block->size >= total_size` and is returned in O(1) time. Only when no higher bin is occupied does `find_free_block` continue scanning the remainder of `free_bins[start_bin]`.
+- **REQ-072 (Physical boundary coalescing).** `BlockHeader` keeps physical `prev` and `next` links and stays 16-byte aligned (`sizeof(BlockHeader) == 32` on `wasm32`).
+  - `heap_grow` removes a free `heap_tail` from its current free-list bin before increasing `heap_tail->size`, then re-inserts `heap_tail` into the bin for its new size.
+  - `roc_alloc` removes the selected free block from its bin before splitting, and inserts any remainder block into the bin for the remainder size.
+  - `roc_dealloc` removes an adjacent free `next` block and an adjacent free `prev` block from their respective bins before merging sizes, then inserts the single merged block into the bin for the merged size. No two adjacent physical blocks remain free after `roc_dealloc` returns.
+- **REQ-073 (Checked integer overflow traps).** `roc_alloc`, `heap_grow`, `heap_init_if_needed`, and `roc_dealloc` use checked `uint32_t` arithmetic and trap via `__builtin_trap()` on overflow before allocating memory, growing WASM linear memory, or modifying `live_bytes`.
+  - `roc_alloc` traps when `size > UINT32_MAX`, when `alignment` is zero or not a power of two, when `req + align + sizeof(void *) + 15u` overflows `uint32_t`, or when `split_min = total + sizeof(BlockHeader) + 32u` overflows `uint32_t`.
+  - `heap_grow` traps when `min_bytes + sizeof(BlockHeader) + 65535u` overflows `uint32_t`, when `pages * 65536u` overflows `uint32_t`, when `prev_pages * 65536u` overflows `uint32_t`, when `new_start + added_bytes` overflows `uint32_t`, or when `heap_tail->size + added_bytes` overflows `uint32_t`.
+- **REQ-074 (Exact live-byte accounting and zero leaks).** `live_bytes` equals the exact sum of `size` across all allocated blocks. After every terminal instance created via `term_create` is destroyed via `term_destroy`, `term_live_bytes()` returns `0`.
+- **REQ-075 (Zero WASM imports and flat 10,000-row latency).** `platform/host.c` compiles with `-fno-builtin` and links into `dist/termigan.wasm` with zero WebAssembly host imports. Allocation latency remains flat with 10,000 live scrollback rows under both sequential output and fragmented resize/reflow workloads.

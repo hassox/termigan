@@ -57,6 +57,11 @@ try {
     execFileSync("tar", ["-xzf", tgzPath, "-C", extractDir]);
 
     const pkgDir = path.join(extractDir, "package");
+    assert.equal(typeof globalThis.HTMLElement, "undefined");
+    const termiganMod = await import(`file://${path.join(pkgDir, "web/termigan.js")}`);
+    assert.equal(typeof termiganMod.createTermiganViewer, "function");
+    assert.equal(typeof termiganMod.attachPtySocket, "function");
+    assert.equal(typeof termiganMod.TermiganViewerElement, "function");
     const bridgeMod = await import(`file://${path.join(pkgDir, "web/wasm-bridge.js")}`);
     const ptySocketMod = await import(`file://${path.join(pkgDir, "web/pty-socket.js")}`);
     assert.equal(typeof ptySocketMod.attachPtySocket, "function");

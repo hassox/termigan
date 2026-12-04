@@ -1,28 +1,63 @@
+import { MAX_COLS, MAX_ROWS, clampDimension } from "./viewport-controller.js";
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 const moduleCache = new Map();
 
-export async function loadTermiganModule(wasmSource) {
+async function fetchAndCompileModule(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Failed to fetch ${url}: ${response.status}`);
+    }
+    if (typeof WebAssembly.compileStreaming === "function") {
+        if (typeof response.clone === "function") {
+            const streamResponse = response.clone();
+            try {
+                const mod = await WebAssembly.compileStreaming(streamResponse);
+                if (streamResponse !== response && response.body && typeof response.body.cancel === "function") {
+                    response.body.cancel().catch(() => {});
+                }
+                return mod;
+            } catch {
+                const bytes = await response.arrayBuffer();
+                return WebAssembly.compile(bytes);
+            }
+        }
+        try {
+            return await WebAssembly.compileStreaming(response);
+        } catch (err) {
+            if (typeof response.arrayBuffer === "function" && !response.bodyUsed) {
+                const bytes = await response.arrayBuffer();
+                return WebAssembly.compile(bytes);
+            }
+            throw err;
+        }
+    }
+    const bytes = await response.arrayBuffer();
+    return WebAssembly.compile(bytes);
+}
+
+export function loadTermiganModule(wasmSource) {
     if (wasmSource instanceof WebAssembly.Module) {
-        return wasmSource;
+        return Promise.resolve(wasmSource);
     }
     if (wasmSource instanceof Uint8Array || wasmSource instanceof ArrayBuffer) {
         return WebAssembly.compile(wasmSource);
     }
     const url = String(wasmSource);
-    if (!moduleCache.has(url)) {
-        const promise = (async () => {
-            const response = await fetch(url);
-            if (!response.ok) {
-                throw new Error(`Failed to fetch ${url}: ${response.status}`);
-            }
-            const bytes = await response.arrayBuffer();
-            return WebAssembly.compile(bytes);
-        })();
-        moduleCache.set(url, promise);
+    const cached = moduleCache.get(url);
+    if (cached) {
+        return cached;
     }
-    return moduleCache.get(url);
+    const promise = fetchAndCompileModule(url).catch((err) => {
+        if (moduleCache.get(url) === promise) {
+            moduleCache.delete(url);
+        }
+        throw err;
+    });
+    moduleCache.set(url, promise);
+    return promise;
 }
 
 export function decodeFrame(bytes) {
@@ -39,6 +74,7 @@ export function decodeFrame(bytes) {
     const dirtyRowCount = view.getUint32(24, true);
     const flags = view.getUint8(28);
     const cursorStyle = view.getUint8(29);
+    const mouseMode = view.getUint8(30);
     const titleSeq = view.getUint32(32, true);
 
     const dirtyRows = new Array(dirtyRowCount);
@@ -85,11 +121,51 @@ export function decodeFrame(bytes) {
         appCursorKeys: (flags & 4) !== 0,
         bracketedPaste: (flags & 8) !== 0,
         mouseActive: (flags & 16) !== 0,
+        mouseMode,
         sgrMouse: (flags & 32) !== 0,
         cursorStyle,
         titleSeq,
         dirtyRows,
     };
+}
+
+function clampByte(value) {
+    if (!Number.isFinite(value)) {
+        return 0;
+    }
+    return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+export function parseCssColorToRgb(color, fallback) {
+    if (typeof color !== "string") {
+        return fallback;
+    }
+    const trimmed = color.trim();
+    const hexMatch = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+    if (hexMatch) {
+        const hex = hexMatch[1];
+        if (hex.length === 3 || hex.length === 4) {
+            return [
+                parseInt(hex[0] + hex[0], 16),
+                parseInt(hex[1] + hex[1], 16),
+                parseInt(hex[2] + hex[2], 16),
+            ];
+        }
+        return [
+            parseInt(hex.slice(0, 2), 16),
+            parseInt(hex.slice(2, 4), 16),
+            parseInt(hex.slice(4, 6), 16),
+        ];
+    }
+    const rgbMatch = /^rgba?\(\s*([0-9.]+)\s*(?:,\s*|\s+)([0-9.]+)\s*(?:,\s*|\s+)([0-9.]+)(?:\s*(?:,|\/)\s*[0-9.%]+)?\s*\)$/i.exec(trimmed);
+    if (rgbMatch) {
+        return [
+            clampByte(Number(rgbMatch[1])),
+            clampByte(Number(rgbMatch[2])),
+            clampByte(Number(rgbMatch[3])),
+        ];
+    }
+    return fallback;
 }
 
 export function encodeModifiers({ shift = false, alt = false, ctrl = false, meta = false } = {}) {
@@ -100,7 +176,9 @@ export class WasmTerminalEngine {
     constructor(instance, cols, rows, scrollbackCap) {
         this._instance = instance;
         this._exports = instance.exports;
-        this._handle = this._exports.term_create(cols, rows, scrollbackCap);
+        const safeCols = clampDimension(cols, 1, MAX_COLS, 80);
+        const safeRows = clampDimension(rows, 2, MAX_ROWS, 24);
+        this._handle = this._exports.term_create(safeCols, safeRows, scrollbackCap);
         this._disposed = false;
     }
 
@@ -159,7 +237,24 @@ export class WasmTerminalEngine {
         if (this._disposed) {
             return;
         }
-        this._exports.term_resize(this._handle, Math.max(1, cols | 0), Math.max(2, rows | 0));
+        const safeCols = clampDimension(cols, 1, MAX_COLS, 1);
+        const safeRows = clampDimension(rows, 2, MAX_ROWS, 2);
+        this._exports.term_resize(this._handle, safeCols, safeRows);
+    }
+
+    setDefaultColors(fg, bg) {
+        if (this._disposed) {
+            return;
+        }
+        this._exports.term_set_default_colors(
+            this._handle,
+            clampByte(fg[0]),
+            clampByte(fg[1]),
+            clampByte(fg[2]),
+            clampByte(bg[0]),
+            clampByte(bg[1]),
+            clampByte(bg[2]),
+        );
     }
 
     render(scrollOffset = 0, forceFull = false) {

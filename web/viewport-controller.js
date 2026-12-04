@@ -1,3 +1,17 @@
+export const MAX_COLS = 1024;
+export const MAX_ROWS = 512;
+
+export function clampDimension(value, min, max, fallback) {
+    if (value === null || value === "" || typeof value === "boolean") {
+        return fallback;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+        return fallback;
+    }
+    return Math.max(min, Math.min(max, Math.trunc(num)));
+}
+
 export class ViewportController {
     constructor({
         remoteCols = 80,
@@ -7,8 +21,8 @@ export class ViewportController {
     } = {}) {
         this._sizeMode = "mirror";
         this._expanded = false;
-        this._remoteCols = Math.max(1, remoteCols | 0);
-        this._remoteRows = Math.max(2, remoteRows | 0);
+        this._remoteCols = clampDimension(remoteCols, 1, MAX_COLS, 80);
+        this._remoteRows = clampDimension(remoteRows, 2, MAX_ROWS, 24);
         this._baseFontSize = baseFontSize;
         this._minFontSize = minFontSize;
         this._scrollbackLen = 0;
@@ -42,8 +56,8 @@ export class ViewportController {
     }
 
     setRemoteSize(cols, rows) {
-        const nextCols = Math.max(1, cols | 0);
-        const nextRows = Math.max(2, rows | 0);
+        const nextCols = clampDimension(cols, 1, MAX_COLS, this._remoteCols);
+        const nextRows = clampDimension(rows, 2, MAX_ROWS, this._remoteRows);
         const changed = nextCols !== this._remoteCols || nextRows !== this._remoteRows;
         this._remoteCols = nextCols;
         this._remoteRows = nextRows;
@@ -75,8 +89,8 @@ export class ViewportController {
         const padH = baseMetrics.padY * 2;
         const availW = Math.max(baseMetrics.cellWidth, containerW - padW);
         const availH = Math.max(baseMetrics.cellHeight * 2, containerH - padH);
-        const cols = Math.max(1, Math.floor(availW / baseMetrics.cellWidth));
-        const rows = Math.max(2, Math.floor(availH / baseMetrics.cellHeight));
+        const cols = clampDimension(Math.floor(availW / baseMetrics.cellWidth), 1, MAX_COLS, 1);
+        const rows = clampDimension(Math.floor(availH / baseMetrics.cellHeight), 2, MAX_ROWS, 2);
         return { cols, rows };
     }
 
@@ -156,11 +170,12 @@ export class ViewportController {
         }
     }
 
-    handleWheel(deltaLines, altScreen) {
+    handleWheel(deltaLines, altScreen, mouseActive = false, shiftKey = false) {
+        const forward = Boolean(altScreen) || (Boolean(mouseActive) && !Boolean(shiftKey));
         if (deltaLines === 0) {
-            return { handledAsNormalScroll: !altScreen, changed: false, forwardWheelLines: 0 };
+            return { handledAsNormalScroll: !forward, changed: false, forwardWheelLines: 0 };
         }
-        if (altScreen) {
+        if (forward) {
             return { handledAsNormalScroll: false, changed: false, forwardWheelLines: deltaLines };
         }
         const prev = this._scrollOffset;

@@ -1,6 +1,6 @@
 # Termigan architecture
 
-Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 114,581 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
+Termigan separates terminal emulation from browser presentation and host policy. Pure Roc `0.1.0` code runs VT parsing, grid state, scrollback, line reflow, and byte encoding inside `dist/termigan.wasm`. That WebAssembly binary is 126,666 bytes and declares zero imports. A thin browser shell paints dirty rows onto a `<canvas>` and routes DOM events, while the host page controls transports, layout, and keybindings.
 
 ## Four-layer boundary
 
@@ -17,11 +17,11 @@ Browser Shell (web/)
     |-- web/canvas-renderer.js      2D canvas painting, row cache, DPR and CSS scaling
     |-- web/wasm-bridge.js          WebAssembly module cache, byte staging, frame decoding
     |
-    |  17 exported term_* functions over WASM linear memory
+    |  18 exported term_* functions over WASM linear memory
     v
 C99 Allocator Host and Roc Platform (platform/host.c, platform/main.roc, platform/glue_c_abi.roc)
     |-- roc glue generated ABI header (platform/targets/wasm32/roc_abi.h)
-    |-- coalescing free-list allocator (roc_alloc, roc_realloc, roc_dealloc)
+    |-- 27-bin segregated coalescing free-list allocator with overflow traps
     |-- 64-slot Box(Terminal) handle table and List(U8) staging buffers
     |
     |  Box(Terminal) ownership transfer into pure functions
@@ -45,26 +45,27 @@ The host page owns every policy outside a single terminal stream. In the referen
 
 The modules in `web/` translate between browser DOM events and binary engine buffers.
 
-- **[web/termigan.js](../web/termigan.js)** mounts `<div class="termigan-root">`, a `<canvas>`, and a hidden `<textarea class="termigan-input">`. It attaches `ResizeObserver`, batches frame flushes with `requestAnimationFrame`, handles word and line selection, and toggles full-window expansion with `popover="manual"` and `showPopover()`.
-- **[web/viewport-controller.js](../web/viewport-controller.js)** implements `mirror` and `fit` size policies. In `mirror` mode, it keeps the remote columns and rows fixed and lowers the font size down to `minFontSize`. It then applies a CSS scale factor at or below `1` so outer scrollbars never appear, and it never emits `onResize`. It also adjusts `scrollOffset` as new normal-screen scrollback lines arrive so a scrolled-up reader stays pinned to the same lines.
+- **[web/termigan.js](../web/termigan.js)** mounts `<div class="termigan-root">`, a `<canvas>`, and a hidden `<textarea class="termigan-input">`. It attaches `ResizeObserver`, tracks `document.fonts` load completion and inline/expanded `devicePixelRatio` changes, batches frame flushes with `requestAnimationFrame`, deduplicates mouse drag and `?1003h` hover motion, suppresses `contextmenu` during mouse mode unless `Shift` is held, handles word and line selection, syncs default theme fg/bg RGB colors into WASM, guards `TermiganViewerElement` for SSR/Node imports, and toggles full-window expansion with `popover="manual"` and `showPopover()`.
+- **[web/viewport-controller.js](../web/viewport-controller.js)** implements `mirror` and `fit` size policies and clamps grid dimensions to `1..=1024` columns and `2..=512` rows without `| 0` overflow. In `mirror` mode, it keeps the remote columns and rows fixed and lowers the font size down to `minFontSize`. It then applies a CSS scale factor at or below `1` so outer scrollbars never appear, and it never emits `onResize`. It forwards normal-screen wheel events when mouse mode is active unless `Shift` is held, and adjusts `scrollOffset` as new normal-screen scrollback lines arrive so a scrolled-up reader stays pinned to the same lines.
 - **[web/input-controller.js](../web/input-controller.js)** tracks three focus states, `unfocused`, `focused`, and `composing`. It enforces IME composition boundaries, suppresses stray `<textarea>` `input` events after host-claimed `keydown` events, and routes platform copy and paste shortcuts before VT encoding.
-- **[web/canvas-renderer.js](../web/canvas-renderer.js)** caches decoded row arrays and repaints only dirty rows, cursor rows, and selection changes. CSS `transform: scale(...)` keeps the canvas's unscaled layout box and triggers parent scrollbars. Instead, `CanvasRenderer` sets `canvas.style.width` and `canvas.style.height` directly and keeps full device-pixel-ratio resolution on the canvas bitmap.
-- **[web/wasm-bridge.js](../web/wasm-bridge.js)** compiles and caches `WebAssembly.Module` objects by URL and stages input bytes into linear memory through `term_alloc_in`. After a WebAssembly call returns, it copies `Uint8Array` bytes out from `term_out_ptr()` and releases them with `term_out_free()`.
+- **[web/canvas-renderer.js](../web/canvas-renderer.js)** caches decoded row arrays, re-measures font metrics on WebFont load (`refreshBaseMetrics`), and repaints only dirty rows, cursor rows, and selection changes (forcing a full engine frame whenever `resizeCanvas` wipes `_rowCache`). CSS `transform: scale(...)` keeps the canvas's unscaled layout box and triggers parent scrollbars. Instead, `CanvasRenderer` sets `canvas.style.width` and `canvas.style.height` directly and keeps full device-pixel-ratio resolution on the canvas bitmap.
+- **[web/wasm-bridge.js](../web/wasm-bridge.js)** compiles via `WebAssembly.compileStreaming` (falling back to `arrayBuffer()` + `WebAssembly.compile`), caches `WebAssembly.Module` objects by URL while evicting rejected promises for retry, parses CSS hex/`rgb()`/`rgba()` theme colors, and stages input bytes into linear memory through `term_alloc_in`. After a WebAssembly call returns, it copies `Uint8Array` bytes out from `term_out_ptr()` and releases them with `term_out_free()`.
 
 ### C99 allocator host and Roc platform
 
 The WebAssembly binary declares zero host imports and links [platform/host.c](../platform/host.c) with the Roc `0.1.0` object generated from [platform/main.roc](../platform/main.roc) and [app/main.roc](../app/main.roc).
 
-[platform/host.c](../platform/host.c) compiles with `clang --target=wasm32 -Os -fno-builtin` after `roc glue platform/glue_c_abi.roc platform/targets/wasm32 platform/main.roc` generates `platform/targets/wasm32/roc_abi.h` from the compiler's `AbiLayout`. That generated header supplies `RocList`, `StateAndBytes` in Roc's field order, compile-time `_Static_assert` checks on every size, alignment, and field offset, and all 15 `extern roc_*` prototypes. The C host implements a coalescing free-list heap from `__heap_base` onward with 16-byte minimum alignment and 3-argument `roc_realloc(ptr, new_size, alignment)`, grows linear memory in blocks of at least four 64-KiB pages, tracks live allocated bytes for `term_live_bytes()`, traps on out-of-range staged input lengths, and stores up to 64 active terminal handles (`1` through `64`).
+[platform/host.c](../platform/host.c) compiles with `clang --target=wasm32 -Os -fno-builtin` after `roc glue platform/glue_c_abi.roc platform/targets/wasm32 platform/main.roc` generates `platform/targets/wasm32/roc_abi.h` from the compiler's `AbiLayout`. That generated header supplies `RocList`, `StateAndBytes` in Roc's field order, compile-time `_Static_assert` checks on every size, alignment, and field offset, and all 16 `extern roc_*` prototypes. The C host implements a 27-bin power-of-two segregated doubly-linked free-list heap (`free_bitmap` + `__builtin_ctz` jump, bounded same-bin scan, physical `prev`/`next` immediate coalescing, 32-byte `BlockHeader`) from `__heap_base` onward with 16-byte minimum alignment, 3-argument `roc_realloc(ptr, new_size, alignment)`, and checked `uint32_t` arithmetic that traps before growing linear memory on overflow. It grows linear memory in blocks of at least four 64-KiB pages, tracks live allocated bytes for `term_live_bytes()`, traps on out-of-range staged input lengths, and stores up to 64 active terminal handles (`1` through `64`).
 
 ### Pure Roc VT engine
 
 All modules in `core/` are pure Roc functions that compile both to WebAssembly through `app/main.roc` and natively under `roc test core/Layer2Tests.roc`:
 
-- **[core/Parser.roc](../core/Parser.roc)** parses UTF-8 bytes, C0 controls, ESC sequences, CSI parameters capped at 16 parameters, and OSC strings capped at 4,096 bytes.
-- **[core/Terminal.roc](../core/Terminal.roc)** applies parsed actions across the normal grid, scrollback buffer, and alternate screen. It also tracks DEC private modes, queues device-attribute and cursor-position replies, and extracts unwrapped text for selection copy.
+- **[core/Parser.roc](../core/Parser.roc)** validates UTF-8 bytes using WHATWG §8.1.1 range bounds (`0xE0`, `0xED`, `0xF0`, `0xF4`), emits `U+FFFD` when `ESC` interrupts a partial UTF-8 sequence, parses C0 controls, ESC sequences, CSI parameters capped at 16 parameters with ISO 8613-6 `:` subparameters capped at 8 values per parameter (empty `[]` with zero extra allocations on semicolon-only CSI), and OSC strings capped at 4,096 bytes while preserving `Bel` vs `St` terminators.
+- **[core/Terminal.roc](../core/Terminal.roc)** clamps dimensions to `1..=1024` columns and `2..=512` rows, applies parsed actions across the normal grid, scrollback buffer (evicting only on full-height normal-screen scroll up via `ScrollbackPolicy`), and alternate screen, computes `CSI b` (`REP`) repeat bounds in `U64`, stores default theme fg/bg RGB colors across resets, and queues device-attribute, cursor-position, `OSC 10/11 ; ?`, and `DECRQM` replies.
+- **[core/Style.roc](../core/Style.roc)** accepts `{ params, subparams }` in `apply_sgr`, supporting both `;` and `:` extended colors (`38:5:n`, `48:5:n`, `38:2:r:g:b`, `38:2:cs:r:g:b`) and underline subparameters (`4:0..4:5`).
 - **[core/Reflow.roc](../core/Reflow.roc)** joins scrollback and grid rows on a normal-screen resize. It merges soft-wrapped rows into logical lines, rewraps them to the new column count, and maps the cursor into the new grid.
-- **[core/KeyEncoder.roc](../core/KeyEncoder.roc)** encodes VT keys, bracketed paste payloads, SGR or legacy mouse events, and wheel events from active terminal `Modes`.
+- **[core/KeyEncoder.roc](../core/KeyEncoder.roc)** encodes VT keys, sanitized bracketed paste payloads (stripping `0x1b` and UTF-8 `[0xc2, 0x9b]` without corrupting valid UTF-8 continuation bytes), SGR or legacy mouse events, and wheel events from active terminal `Modes`.
 - **[core/FrameCodec.roc](../core/FrameCodec.roc)** encodes dirty rows and terminal flags into the binary render frame.
 
 ## Why Box(Terminal) ownership transfer and binary frames
@@ -86,7 +87,7 @@ As recorded in [decisions/0001-roc-wasm-architecture.md](decisions/0001-roc-wasm
 
 Instead, `FrameCodec.encode_frame` writes one compact little-endian byte array per `requestAnimationFrame` flush, and `decodeFrame` in [web/wasm-bridge.js](../web/wasm-bridge.js) reads it with `DataView`:
 
-- **36-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte, `cursorStyle`, two reserved bytes, and `titleSeq`. The mode flag byte packs `cursorVisible`, `altScreen`, `appCursorKeys`, `bracketedPaste`, `mouseActive`, and `sgrMouse`.
+- **36-byte header.** The header stores `cols`, `rows`, `cursorRow`, `cursorCol`, `scrollbackLen`, `scrollOffset`, `dirtyRowCount`, a mode flag byte (`28`), `cursorStyle` (`29`), `mouseMode` (`30`: `0` = `Off`, `1` = `Click`, `2` = `ButtonMotion`, `3` = `AnyMotion`), one reserved byte (`31`), and `titleSeq` (`32..35`). The mode flag byte packs `cursorVisible`, `altScreen`, `appCursorKeys`, `bracketedPaste`, `mouseActive`, and `sgrMouse`.
 - **Dirty rows.** Only dirty rows follow the header unless the viewport is scrolled back or forced full. Each row uses `5 + cols * 16` bytes for a `U32` `rowIndex`, a `U8` wrap flag, and `cols` 16-byte cell records. Each cell record packs `cp`, a 4-byte foreground color, a 4-byte background color, `U16` attributes, `U8` width, and one padding byte.
 
 ## Formally verified gateway models
@@ -95,11 +96,11 @@ Termigan models every component boundary as a state chart and verifies it in TLA
 
 | Gateway | TLA+ model | Generated states | Distinct states | Max depth | Checked invariants |
 |---|---|---:|---:|---:|---|
-| Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 701 | 160 | 12 | `TypeOK`, `Utf8Consistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
-| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 469,281 | 30,240 | 19 | `TypeOK`, `DimensionsPositive`, `CursorInBounds`, `ScrollRegionValid`, `ScrollbackBounded`, `AltPreservesNormal` |
-| Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 577 | 144 | 9 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose` |
-| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 13,159 | 1,548 | 14 | `TypeOK`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll` |
-| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 5,052 | 401 | 8 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode` |
+| Gateway 1, VT parser | [models/VtParser.tla](../models/VtParser.tla) | 14,757 | 2,700 | 25 | `TypeOK`, `Utf8Consistency`, `Utf8EscEmitsReplacement`, `SubparamConsistency`, `GroundClearsBuffers`, `NoUnboundedAccumulation` |
+| Gateway 2, Terminal screen | [models/TerminalScreen.tla](../models/TerminalScreen.tla) | 1,418,505 | 30,240 | 16 | `TypeOK`, `DimensionsPositive`, `DimensionsInBounds`, `GridAreaBounded`, `CursorInBounds`, `ScrollRegionValid`, `ScrollbackBounded`, `AltPreservesNormal`, `PartialRegionNeverGrowsScrollback`, `DeleteLineNeverGrowsScrollback` |
+| Gateway 3, WASM memory bridge | [models/WasmMemoryBridge.tla](../models/WasmMemoryBridge.tla) | 48,241 | 5,616 | 16 | `TypeOK`, `LiveBoxCountMatchesLifecycle`, `NoLeakedOutputAfterDispose`, plus 7 segregated free-bin, bitmap, coalescing, and overflow-trap invariants |
+| Gateway 4, Viewport display | [models/ViewportDisplay.tla](../models/ViewportDisplay.tla) | 1,060,801 | 32,640 | 15 | `TypeOK`, `DimensionsBounded`, `ScrollOffsetInRange`, `ExpandedNeverReconnects`, `MirrorNeverEmitsResize`, `AltScreenBlocksNormalScroll`, `WipedCacheRequiresFullFrame`, `MouseWheelBlocksNormalScroll`, `ShiftWheelScrollsNormalScreen` |
+| Gateway 5, Input routing | [models/InputRouting.tla](../models/InputRouting.tla) | 533,307 | 19,777 | 11 | `TypeOK`, `UnfocusedNeverCaptures`, `HostInterceptorWins`, `ComposingBlocksKeydown`, `SendKeyMatchesMode`, `PasteMatchesBracketedMode`, `BracketedPasteSanitized`, `RawPastePreservesBytes`, `DuplicateMotionNeverEmits`, `HoverRequiresAnyMotion`, `DragMotionRequiresMotionMode`, `ContextMenuSuppressedOnlyInMouseMode`, `ContextMenuAllowedNeverPrevented` |
 | Gateway 6, PTY socket bridge | [models/PtySocketBridge.tla](../models/PtySocketBridge.tla) | 500 | 99 | 5 | `TypeOK`, `BridgeNeverClosesSocket`, `ListenersMatchState`, `NoEffectWhenDetached`, `SendRequiresOpenAndAttached`, `ReadOnlyNeverSends`, `ResizeDisabledNeverSendsResize` |
 
 Run all six model checks locally with `make models`, which executes [scripts/verify-models.sh](../scripts/verify-models.sh).

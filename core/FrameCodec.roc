@@ -63,6 +63,15 @@ mode_flags = |modes| {
 	f0 + f1 + f2 + f3 + f4 + f5
 }
 
+mouse_mode_byte : Modes.MouseMode -> U8
+mouse_mode_byte = |mouse_mode|
+	match mouse_mode {
+		Off => 0
+		Click => 1
+		ButtonMotion => 2
+		AnyMotion => 3
+	}
+
 FrameCodec :: [].{
 	RenderMode := [
 		DirtyOnly,
@@ -102,7 +111,8 @@ FrameCodec :: [].{
 		$buf = push_u32($buf, $dirty_count)
 		$buf = $buf.append(mode_flags(modes))
 		$buf = $buf.append(modes.cursor_style.to_byte())
-		$buf = push_u16($buf, 0)
+		$buf = $buf.append(mouse_mode_byte(modes.mouse_mode))
+		$buf = $buf.append(0)
 		$buf = push_u32($buf, title_seq)
 		var $row_idx = 0.U32
 		for row in visible_rows {
@@ -127,3 +137,32 @@ FrameCodec :: [].{
 		$buf
 	}
 }
+
+expect [
+	(Modes.MouseMode.Off, 0.U8, 0.U8),
+	(Modes.MouseMode.Click, 1.U8, 16.U8),
+	(Modes.MouseMode.ButtonMotion, 2.U8, 16.U8),
+	(Modes.MouseMode.AnyMotion, 3.U8, 16.U8),
+].all(
+	|(mouse_mode, expected_mode, expected_flag)| {
+		modes = { ..Modes.default, mouse_mode }
+		bytes = FrameCodec.encode_frame({
+			cols: 1,
+			rows: 1,
+			cursor: Cursor.origin,
+			modes,
+			visible_rows: [],
+			scrollback_len: 0,
+			scroll_offset: 0,
+			title_seq: 0,
+			mode: FrameCodec.RenderMode.DirtyOnly,
+		})
+		flag_byte = bytes.get(28) ?? 255
+		mode_byte = bytes.get(30) ?? 255
+		reserved_byte = bytes.get(31) ?? 255
+		bytes.len() == 36
+			and U8.bitwise_and(flag_byte, 16) == expected_flag
+			and mode_byte == expected_mode
+			and reserved_byte == 0
+	},
+)

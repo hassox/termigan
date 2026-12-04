@@ -20,6 +20,14 @@ CursorRestoreMode := [RestoreCursor, KeepCursor]
 
 ModeSwitch := [Enable, Disable]
 
+ScrollbackPolicy := [EvictToScrollback, DiscardEvicted]
+
+max_cols : U32
+max_cols = 1024
+
+max_rows : U32
+max_rows = 512
+
 empty_parked_row : Row
 empty_parked_row = Row.{ cells: [], wrapped: False, dirty: False }
 
@@ -66,8 +74,8 @@ param_or = |params, { index, default }| {
 param_raw : List(U32), { index : U64, default : U32 } -> U32
 param_raw = |params, { index, default }| params.get(index) ?? default
 
-scroll_region_up : Terminal, { top : U32, bottom : U32, count : U32 } -> Terminal
-scroll_region_up = |self, { top, bottom, count }|
+scroll_region_up : Terminal, { top : U32, bottom : U32, count : U32, policy : ScrollbackPolicy } -> Terminal
+scroll_region_up = |self, { top, bottom, count, policy }|
 	if top > bottom or bottom >= self.rows {
 		self
 	} else {
@@ -79,7 +87,16 @@ scroll_region_up = |self, { top, bottom, count }|
 			var $scrollback = self.scrollback
 			# Park scrollback so self releases its reference and appends mutate in place.
 			parked = { ..self, scrollback: [] }
-			if !parked.modes.is_alt_screen() and top == 0 and bottom == parked.scroll_bottom and parked.scroll_top == 0 and parked.scrollback_cap > 0 {
+			should_evict = match policy {
+				EvictToScrollback =>
+					!parked.modes.is_alt_screen()
+						and top == 0
+						and bottom == parked.rows - 1
+						and parked.scroll_top == 0
+						and parked.scrollback_cap > 0
+				DiscardEvicted => False
+			}
+			if should_evict {
 				for row_idx in 0..<lines {
 					evicted = parked.grid.get(row_idx.to_u64()) ?? crash "Terminal.scroll_region_up: evicted row out of bounds"
 					$scrollback = $scrollback.append({ ..evicted, dirty: False })
@@ -135,7 +152,7 @@ line_feed : Terminal -> Terminal
 line_feed = |self| {
 	cleared = { ..self.cursor, pending_wrap: False }
 	if cleared.row == self.scroll_bottom {
-		scroll_region_up({ ..self, cursor: cleared }, { top: self.scroll_top, bottom: self.scroll_bottom, count: 1 })
+		scroll_region_up({ ..self, cursor: cleared }, { top: self.scroll_top, bottom: self.scroll_bottom, count: 1, policy: ScrollbackPolicy.EvictToScrollback })
 	} else {
 		next_row = U32.min(cleared.row + 1, self.rows - 1)
 		{ ..self, cursor: { ..cleared, row: next_row } }
@@ -585,16 +602,130 @@ apply_dec_private_mode = |self, { mode, switch }|
 		_ => self
 	}
 
-apply_csi : Terminal, { private_prefix : U8, intermediate : U8, params : List(U32), final_byte : U8 } -> Terminal
-apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
+RgbColor := { r : U8, g : U8, b : U8 }
+
+default_theme_fg : RgbColor
+default_theme_fg = RgbColor.{ r: 0xe6, g: 0xed, b: 0xf3 }
+
+default_theme_bg : RgbColor
+default_theme_bg = RgbColor.{ r: 0x0f, g: 0x11, b: 0x17 }
+
+hex_nibble : U8 -> U8
+hex_nibble = |n|
+	if n < 10 {
+		'0' + n
+	} else {
+		'a' + (n - 10)
+	}
+
+append_hex_u16_channel : List(U8), U8 -> List(U8)
+append_hex_u16_channel = |buf, byte| {
+	hi = hex_nibble(byte // 16)
+	lo = hex_nibble(byte % 16)
+	buf.append(hi).append(lo).append(hi).append(lo)
+}
+
+osc_color_reply : { code : List(U8), color : RgbColor, terminator : Parser.OscTerminator } -> List(U8)
+osc_color_reply = |{ code, color, terminator }| {
+	var $buf = List.with_capacity(28)
+	$buf = $buf.append(0x1b).append(']')
+	for b in code {
+		$buf = $buf.append(b)
+	}
+	for b in ";rgb:".to_utf8() {
+		$buf = $buf.append(b)
+	}
+	$buf = append_hex_u16_channel($buf, color.r).append('/')
+	$buf = append_hex_u16_channel($buf, color.g).append('/')
+	$buf = append_hex_u16_channel($buf, color.b)
+	match terminator {
+		Bel => $buf.append(0x07)
+		St => $buf.append(0x1b).append('\\')
+	}
+}
+
+decrqm_private_status : Modes, U32 -> U8
+decrqm_private_status = |modes, mode|
+	match mode {
+		1 =>
+			match modes.cursor_keys {
+				Application => 1
+				Normal => 2
+			}
+		6 =>
+			match modes.origin_mode {
+				ScrollRegion => 1
+				Absolute => 2
+			}
+		7 =>
+			match modes.wrap_mode {
+				Wrap => 1
+				NoWrap => 2
+			}
+		25 =>
+			match modes.cursor_visibility {
+				Visible => 1
+				Hidden => 2
+			}
+		47 | 1047 | 1049 =>
+			match modes.screen {
+				Alternate => 1
+				Normal => 2
+			}
+		1000 =>
+			match modes.mouse_mode {
+				Click => 1
+				Off | ButtonMotion | AnyMotion => 2
+			}
+		1002 =>
+			match modes.mouse_mode {
+				ButtonMotion => 1
+				Off | Click | AnyMotion => 2
+			}
+		1003 =>
+			match modes.mouse_mode {
+				AnyMotion => 1
+				Off | Click | ButtonMotion => 2
+			}
+		1006 =>
+			match modes.mouse_encoding {
+				Sgr => 1
+				Legacy => 2
+			}
+		1048 => 2
+		2004 =>
+			match modes.paste_mode {
+				Bracketed => 1
+				Raw => 2
+			}
+		_ => 0
+	}
+
+decrqm_ansi_status : Modes, U32 -> U8
+decrqm_ansi_status = |modes, mode|
+	if mode == 4 {
+		match modes.edit_mode {
+			Insert => 1
+			Replace => 2
+		}
+	} else {
+		0
+	}
+
+apply_csi : Terminal, { private_prefix : U8, intermediate : U8, params : List(U32), subparams : List({ param_index : U8, values : List(U32) }), final_byte : U8 } -> Terminal
+apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte }|
 	if private_prefix == '?' {
-		if final_byte == 'h' or final_byte == 'l' {
+		if intermediate == 0 and (final_byte == 'h' or final_byte == 'l') {
 			switch = if (final_byte == 'h') ModeSwitch.Enable else ModeSwitch.Disable
 			var $term = self
 			for mode in params {
 				$term = apply_dec_private_mode($term, { mode, switch })
 			}
 			$term
+		} else if intermediate == '$' and final_byte == 'p' {
+			mode = param_raw(params, { index: 0, default: 0 })
+			status = decrqm_private_status(self.modes, mode)
+			append_reply(self, "\u(001b)[?${mode.to_str()};${status.to_str()}$y".to_utf8())
 		} else {
 			self
 		}
@@ -609,6 +740,10 @@ apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
 	} else if intermediate == ' ' and final_byte == 'q' {
 		next_style = Modes.CursorStyle.from_param(param_raw(params, { index: 0, default: 2 }))
 		{ ..self, modes: { ..self.modes, cursor_style: next_style } }
+	} else if intermediate == '$' and final_byte == 'p' {
+		mode = param_raw(params, { index: 0, default: 0 })
+		status = decrqm_ansi_status(self.modes, mode)
+		append_reply(self, "\u(001b)[${mode.to_str()};${status.to_str()}$y".to_utf8())
 	} else if intermediate != 0 {
 		self
 	} else {
@@ -690,17 +825,18 @@ apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
 			'M' =>
 				if self.cursor.row >= self.scroll_top and self.cursor.row <= self.scroll_bottom {
 					count = param_or(params, { index: 0, default: 1 })
-					scroll_region_up(self, { top: self.cursor.row, bottom: self.scroll_bottom, count })
+					scroll_region_up(self, { top: self.cursor.row, bottom: self.scroll_bottom, count, policy: ScrollbackPolicy.DiscardEvicted })
 				} else {
 					self
 				}
 			'@' => insert_chars_in_row(self, param_or(params, { index: 0, default: 1 }))
 			'P' => delete_chars_in_row(self, param_or(params, { index: 0, default: 1 }))
-			'S' => scroll_region_up(self, { top: self.scroll_top, bottom: self.scroll_bottom, count: param_or(params, { index: 0, default: 1 }) })
+			'S' => scroll_region_up(self, { top: self.scroll_top, bottom: self.scroll_bottom, count: param_or(params, { index: 0, default: 1 }), policy: ScrollbackPolicy.EvictToScrollback })
 			'T' => scroll_region_down(self, { top: self.scroll_top, bottom: self.scroll_bottom, count: param_or(params, { index: 0, default: 1 }) })
 			'X' => erase_chars_in_row(self, param_or(params, { index: 0, default: 1 }))
 			'b' => {
-				repeat_count = clamp_u32(param_or(params, { index: 0, default: 1 }), { min: 1, max: self.cols * self.rows })
+				max_repeat = U64.min(self.cols.to_u64() * self.rows.to_u64(), 0xffff_ffff).to_u32_wrap()
+				repeat_count = clamp_u32(param_or(params, { index: 0, default: 1 }), { min: 1, max: max_repeat })
 				var $term = self
 				for _ in 0..<repeat_count {
 					$term = print_cp($term, $term.last_cp)
@@ -728,7 +864,7 @@ apply_csi = |self, { private_prefix, intermediate, params, final_byte }|
 				}
 				$term
 			}
-			'm' => { ..self, style: self.style.apply_sgr(params) }
+			'm' => { ..self, style: self.style.apply_sgr({ params, subparams }) }
 			'n' =>
 				match param_raw(params, { index: 0, default: 0 }) {
 					5 => append_reply(self, "\u(001b)[0n".to_utf8())
@@ -803,14 +939,18 @@ apply_esc = |self, { intermediate, final_byte }|
 				'D' => line_feed(self)
 				'E' => line_feed({ ..self, cursor: { ..self.cursor, col: 0, pending_wrap: False } })
 				'M' => reverse_index(self)
-				'c' => Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap })
+				'c' => {
+					..Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap }),
+					default_fg: self.default_fg,
+					default_bg: self.default_bg,
+				}
 				_ => self
 			}
 		_ => self
 	}
 
-apply_osc : Terminal, List(U8) -> Terminal
-apply_osc = |self, payload|
+apply_osc : Terminal, { payload : List(U8), terminator : Parser.OscTerminator } -> Terminal
+apply_osc = |self, { payload, terminator }|
 	match payload.split_first(';') {
 		Err(NotFound) => self
 		Ok({ before, after }) =>
@@ -819,6 +959,10 @@ apply_osc = |self, payload|
 					Ok(next_title) => { ..self, title: next_title, title_seq: self.title_seq + 1 }
 					Err(_) => self
 				}
+			} else if before == ['1', '0'] and after == ['?'] {
+				append_reply(self, osc_color_reply({ code: before, color: self.default_fg, terminator }))
+			} else if before == ['1', '1'] and after == ['?'] {
+				append_reply(self, osc_color_reply({ code: before, color: self.default_bg, terminator }))
 			} else {
 				self
 			}
@@ -850,7 +994,7 @@ apply_action = |self, action|
 		Execute(byte) => execute_c0(self, byte)
 		CsiDispatch(csi) => apply_csi(self, csi)
 		EscDispatch(esc) => apply_esc(self, esc)
-		OscDispatch(payload) => apply_osc(self, payload)
+		OscDispatch(osc) => apply_osc(self, osc)
 	}
 
 visible_rows_for_offset : Terminal, U32 -> { visible_rows : List(Row), effective_offset : U32 }
@@ -915,13 +1059,15 @@ Terminal :: {
 	title : Str,
 	title_seq : U32,
 	pending_replies : List(U8),
+	default_fg : RgbColor,
+	default_bg : RgbColor,
 	last_cp : U32,
 	full_dirty : Bool,
 }.{
 	init : { cols : U32, rows : U32, scrollback_cap : U32 } -> Terminal
 	init = |{ cols: raw_cols, rows: raw_rows, scrollback_cap }| {
-		clamped_cols = U32.max(raw_cols, 1)
-		clamped_rows = U32.max(raw_rows, 2)
+		clamped_cols = clamp_u32(raw_cols, { min: 1, max: max_cols })
+		clamped_rows = clamp_u32(raw_rows, { min: 2, max: max_rows })
 		Terminal.{
 			cols: clamped_cols,
 			rows: clamped_rows,
@@ -944,6 +1090,8 @@ Terminal :: {
 			title: "",
 			title_seq: 0,
 			pending_replies: [],
+			default_fg: default_theme_fg,
+			default_bg: default_theme_bg,
 			last_cp: ' ',
 			full_dirty: True,
 		}
@@ -974,7 +1122,18 @@ Terminal :: {
 	grid_len = |self| self.grid.len()
 
 	reset : Terminal -> Terminal
-	reset = |self| Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap })
+	reset = |self| {
+		..Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap }),
+		default_fg: self.default_fg,
+		default_bg: self.default_bg,
+	}
+
+	set_default_colors : Terminal, { fg_r : U8, fg_g : U8, fg_b : U8, bg_r : U8, bg_g : U8, bg_b : U8 } -> Terminal
+	set_default_colors = |self, { fg_r, fg_g, fg_b, bg_r, bg_g, bg_b }| {
+		..self,
+		default_fg: RgbColor.{ r: fg_r, g: fg_g, b: fg_b },
+		default_bg: RgbColor.{ r: bg_r, g: bg_g, b: bg_b },
+	}
 
 	write : Terminal, List(U8) -> Terminal
 	write = |self, bytes| {
@@ -1017,8 +1176,8 @@ Terminal :: {
 
 	resize : Terminal, { cols : U32, rows : U32 } -> Terminal
 	resize = |self, { cols: raw_cols, rows: raw_rows }| {
-		next_cols = U32.max(raw_cols, 1)
-		next_rows = U32.max(raw_rows, 2)
+		next_cols = clamp_u32(raw_cols, { min: 1, max: max_cols })
+		next_rows = clamp_u32(raw_rows, { min: 2, max: max_rows })
 		if next_cols == self.cols and next_rows == self.rows {
 			self
 		} else if self.modes.is_alt_screen() {
@@ -1192,4 +1351,147 @@ expect {
 expect {
 	t = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 100 })
 	t.cell_at({ row: 4, col: 0 }) == Err(OutOfBounds) and t.cell_at({ row: 0, col: 10 }) == Err(OutOfBounds)
+}
+
+## Terminal.init clamps cols to 1..=1024 and rows to 2..=512.
+expect [
+	(0.U32, 0.U32, 1.U32, 2.U32),
+	(1.U32, 1.U32, 1.U32, 2.U32),
+	(800.U32, 24.U32, 800.U32, 24.U32),
+	(1024.U32, 512.U32, 1024.U32, 512.U32),
+	(1025.U32, 513.U32, 1024.U32, 512.U32),
+	(0xffff_ffff.U32, 0xffff_ffff.U32, 1024.U32, 512.U32),
+].all(
+	|(rc, rr, ec, er)| {
+		t = Terminal.init({ cols: rc, rows: rr, scrollback_cap: 0 })
+		t.cols() == ec and t.rows() == er and t.grid_len() == er.to_u64()
+	},
+)
+
+## Terminal.resize clamps cols to 1..=1024 and rows to 2..=512 on normal and alt screens.
+expect {
+	base = Terminal.init({ cols: 4, rows: 3, scrollback_cap: 10 }).write("ok".to_utf8())
+	alt_base = base.write("\u(001b)[?1049hALT".to_utf8())
+	cases = [
+		(0.U32, 1.U32, 1.U32, 2.U32),
+		(1025.U32, 513.U32, 1024.U32, 512.U32),
+		(0xffff_ffff.U32, 0xffff_ffff.U32, 1024.U32, 512.U32),
+	]
+	cases.all(
+		|(rc, rr, ec, er)| {
+			norm = base.resize({ cols: rc, rows: rr })
+			alt = alt_base.resize({ cols: rc, rows: rr })
+			norm.cols() == ec
+				and norm.rows() == er
+				and norm.grid_len() == er.to_u64()
+				and alt.cols() == ec
+				and alt.rows() == er
+				and alt.grid_len() == er.to_u64()
+		},
+	)
+}
+
+## REP (CSI b) clamps excessive repeat counts to cols * rows without U32 overflow.
+expect {
+	t = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 50 }).write("A\u(001b)[999999b".to_utf8())
+	c30 = t.cell_at({ row: 3, col: 0 })?
+	c31 = t.cell_at({ row: 3, col: 1 })?
+	t.scrollback_len() == 1 and t.cursor().row == 3 and t.cursor().col == 1 and c30.cp == 'A' and c31.cp == ' '
+}
+
+## Full-height normal scroll via LF, VT, FF, IND, NEL, wrap, and CSI S pushes to scrollback.
+expect {
+	base = Terminal.init({ cols: 4, rows: 3, scrollback_cap: 50 })
+		.write("L1\r\nL2\r\nL3".to_utf8())
+	t_lf = base.write("\n".to_utf8())
+	t_vt = base.write("\u(000b)".to_utf8())
+	t_ff = base.write("\u(000c)".to_utf8())
+	t_ind = base.write("\u(001b)D".to_utf8())
+	t_nel = base.write("\u(001b)E".to_utf8())
+	t_wrap = base.write("XY!".to_utf8())
+	t_su = base.write("\u(001b)[2S".to_utf8())
+	base.scrollback_len() == 0
+		and t_lf.scrollback_len() == 1
+		and t_vt.scrollback_len() == 1
+		and t_ff.scrollback_len() == 1
+		and t_ind.scrollback_len() == 1
+		and t_nel.scrollback_len() == 1
+		and t_wrap.scrollback_len() == 1
+		and t_su.scrollback_len() == 2
+}
+
+## Partial top scroll region excludes LF, IND, NEL, auto-wrap, and CSI S from scrollback.
+expect {
+	base = Terminal.init({ cols: 4, rows: 5, scrollback_cap: 50 })
+		.write("R0\r\nR1\r\nR2\r\nR3\r\nR4\u(001b)[1;3r\u(001b)[3;1H".to_utf8())
+	t_lf = base.write("\n".to_utf8())
+	t_ind = base.write("\u(001b)D".to_utf8())
+	t_nel = base.write("\u(001b)E".to_utf8())
+	t_wrap = base.write("ABCDE".to_utf8())
+	t_su = base.write("\u(001b)[2S".to_utf8())
+	r0 = t_lf.cell_at({ row: 0, col: 1 })?
+	r3 = t_lf.cell_at({ row: 3, col: 1 })?
+	r4 = t_lf.cell_at({ row: 4, col: 1 })?
+	t_lf.scrollback_len() == 0
+		and t_ind.scrollback_len() == 0
+		and t_nel.scrollback_len() == 0
+		and t_wrap.scrollback_len() == 0
+		and t_su.scrollback_len() == 0
+		and r0.cp == '1'
+		and r3.cp == '3'
+		and r4.cp == '4'
+}
+
+## Partial bottom and middle scroll regions exclude LF and CSI S from scrollback.
+expect {
+	base = Terminal.init({ cols: 4, rows: 5, scrollback_cap: 50 })
+		.write("R0\r\nR1\r\nR2\r\nR3\r\nR4".to_utf8())
+	t_bot = base.write("\u(001b)[2;5r\u(001b)[5;1H\n\u(001b)[2S".to_utf8())
+	t_mid = base.write("\u(001b)[2;4r\u(001b)[4;1H\n\u(001b)[2S".to_utf8())
+	r0_bot = t_bot.cell_at({ row: 0, col: 1 })?
+	r0_mid = t_mid.cell_at({ row: 0, col: 1 })?
+	r4_mid = t_mid.cell_at({ row: 4, col: 1 })?
+	t_bot.scrollback_len() == 0
+		and t_mid.scrollback_len() == 0
+		and r0_bot.cp == '0'
+		and r0_mid.cp == '0'
+		and r4_mid.cp == '4'
+}
+
+## Delete line (CSI M) on full-height normal screen never appends to scrollback.
+expect {
+	base = Terminal.init({ cols: 4, rows: 4, scrollback_cap: 50 })
+		.write("A0\r\nA1\r\nA2\r\nA3".to_utf8())
+	after_dl = base.write("\u(001b)[1;1H\u(001b)[2M".to_utf8())
+	r0 = after_dl.cell_at({ row: 0, col: 1 })?
+	r1 = after_dl.cell_at({ row: 1, col: 1 })?
+	r2 = after_dl.cell_at({ row: 2, col: 0 })?
+	after_dl.scrollback_len() == 0 and r0.cp == '2' and r1.cp == '3' and r2.cp == ' '
+}
+
+## Alt screen and zero scrollback_cap never append to scrollback on LF or CSI S.
+expect {
+	alt = Terminal.init({ cols: 4, rows: 3, scrollback_cap: 50 })
+		.write("\u(001b)[?1049hA\r\nB\r\nC\r\nD\u(001b)[2S".to_utf8())
+	zero_cap = Terminal.init({ cols: 4, rows: 3, scrollback_cap: 0 })
+		.write("A\r\nB\r\nC\r\nD\u(001b)[2S".to_utf8())
+	alt.scrollback_len() == 0 and zero_cap.scrollback_len() == 0
+}
+
+## OSC 10/11 queries reply with 16-bit rgb hex using the request terminator and survive reset.
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.set_default_colors({ fg_r: 0x12, fg_g: 0xab, fg_b: 0x00, bg_r: 0xff, bg_g: 0x0e, bg_b: 0x55 })
+		.reset()
+		.write("\u(001b)]10;?\u(0007)\u(001b)]11;?\u(001b)\\".to_utf8())
+	taken = t0.take_replies()
+	taken.replies == "\u(001b)]10;rgb:1212/abab/0000\u(0007)\u(001b)]11;rgb:ffff/0e0e/5555\u(001b)\\".to_utf8()
+}
+
+## DECRQM reports set (1), reset (2), and unrecognized (0) for private and ANSI modes.
+expect {
+	t0 = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[?1h\u(001b)[4h\u(001b)[?1$p\u(001b)[?2004$p\u(001b)[?2026$p\u(001b)[4$p\u(001b)[99$p".to_utf8())
+	taken = t0.take_replies()
+	taken.replies == "\u(001b)[?1;1$y\u(001b)[?2004;2$y\u(001b)[?2026;0$y\u(001b)[4;1$y\u(001b)[99;0$y".to_utf8()
 }
