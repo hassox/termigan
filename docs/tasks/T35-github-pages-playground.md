@@ -2,7 +2,7 @@
 id: T35
 title: Host static GitHub Pages interactive playground
 priority: P3
-status: todo
+status: done
 area: [docs, ci]
 gateways: []
 depends_on: [T24]
@@ -31,7 +31,7 @@ Evaluating Termigan currently requires cloning the repository and starting the l
 
 ## Process checklist
 
-- [ ] Playground built and tested locally in Chromium
-- [ ] GitHub Pages workflow configured
-- [ ] `README.md` linked and `make test-pack` passes
+- [x] Playground built and tested locally in Chromium
+- [x] GitHub Pages workflow configured
+- [x] `README.md` linked and `make test-pack` passes
 - [ ] `.agents/brain/` notes updated
