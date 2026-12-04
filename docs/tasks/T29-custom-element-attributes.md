@@ -2,7 +2,7 @@
 id: T29
 title: Expand termigan-viewer attributes with observedAttributes
 priority: P3
-status: todo
+status: done
 area: [web]
 gateways: []
 depends_on: [T03, T24]
@@ -26,8 +26,8 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] Failing tests written first
-- [ ] Implementation complete
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] Failing tests written first
+- [x] Implementation complete
+- [x] `make build`, `make test-unit`, `node tests/wave2-selection-element.test.mjs`, and `make test-pack` pass
+- [x] Public docs (`docs/api.md`) and `.agents/brain/` notes updated

@@ -1,7 +1,7 @@
 ------------------------- MODULE TerminalScreen -------------------------
 EXTENDS Naturals
 
-CONSTANTS MaxCols, MaxRows, MaxScrollback, MaxEvicted
+CONSTANTS MaxCols, MaxRows, MaxScrollback, MaxEvicted, MaxGraphemes
 
 VARIABLES
     cols,
@@ -25,14 +25,19 @@ VARIABLES
     deleteLineGrewScrollback,
     evictedRegressed,
     clearMutatedAlt,
-    hasWidePad
+    hasWidePad,
+    graphemeCount,
+    tabStopsLen,
+    reverseVideo,
+    decstrViolated
 
 vars == <<
     cols, rows, activeScreen, curRow, curCol, pendingWrap,
     scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount,
     savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount,
     dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback,
-    evictedRegressed, clearMutatedAlt, hasWidePad
+    evictedRegressed, clearMutatedAlt, hasWidePad,
+    graphemeCount, tabStopsLen, reverseVideo, decstrViolated
 >>
 
 Min(a, b) == IF a < b THEN a ELSE b
@@ -95,6 +100,10 @@ Init ==
         /\ evictedRegressed = FALSE
         /\ clearMutatedAlt = FALSE
         /\ hasWidePad = FALSE
+        /\ graphemeCount = 0
+        /\ tabStopsLen = ic
+        /\ reverseVideo = FALSE
+        /\ decstrViolated = FALSE
 
 PrintChar ==
     IF pendingWrap THEN
@@ -113,25 +122,25 @@ PrintChar ==
             /\ curCol' = IF cols > 1 THEN 1 ELSE 0
             /\ pendingWrap' = (cols = 1)
             /\ dirtyCount' = rows
-            /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad>>
+            /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
         ELSE
             /\ curRow' = Min(curRow + 1, rows - 1)
             /\ curCol' = IF cols > 1 THEN 1 ELSE 0
             /\ pendingWrap' = (cols = 1)
             /\ dirtyCount' = rows
-            /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+            /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
     ELSE
         IF curCol + 1 < cols THEN
             /\ curCol' = curCol + 1
             /\ pendingWrap' = FALSE
             /\ dirtyCount' = Min(dirtyCount + 1, rows)
-            /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+            /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
         ELSE
             /\ curCol' = cols - 1
             /\ pendingWrap' = TRUE
             /\ dirtyCount' = Min(dirtyCount + 1, rows)
             /\ hasWidePad' = FALSE
-            /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt>>
+            /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 PrintWideCharWrap ==
     /\ cols >= 2
@@ -156,7 +165,13 @@ PrintWideCharWrap ==
     /\ pendingWrap' = (cols = 2)
     /\ dirtyCount' = rows
     /\ hasWidePad' = TRUE
-    /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt>>
+    /\ UNCHANGED <<cols, rows, activeScreen, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
+
+AttachGrapheme ==
+    /\ (pendingWrap \/ curCol > 0)
+    /\ graphemeCount' = IF graphemeCount < MaxGraphemes THEN graphemeCount + 1 ELSE graphemeCount
+    /\ dirtyCount' = Min(dirtyCount + 1, rows)
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, tabStopsLen, reverseVideo, decstrViolated>>
 
 LineFeed ==
     /\ pendingWrap' = FALSE
@@ -176,7 +191,7 @@ LineFeed ==
        ELSE
            /\ curRow' = Min(curRow + 1, rows - 1)
            /\ UNCHANGED <<scrollbackLen, scrollbackHead, evictedCount, evictedRegressed, dirtyCount, partialRegionGrewScrollback>>
-    /\ UNCHANGED <<cols, rows, activeScreen, curCol, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad>>
+    /\ UNCHANGED <<cols, rows, activeScreen, curCol, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 ScrollUp ==
     \E count \in 1..rows :
@@ -191,7 +206,7 @@ ScrollUp ==
         /\ partialRegionGrewScrollback' = partialRegionGrewScrollback
             \/ ((~IsFullHeightScroll(scrollTop, scrollBottom)) /\ nextSb > scrollbackLen)
         /\ dirtyCount' = rows
-        /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad>>
+        /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, deleteLineGrewScrollback, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 DeleteLine ==
     /\ curRow >= scrollTop
@@ -202,7 +217,7 @@ DeleteLine ==
            /\ scrollbackLen' = nextSb
            /\ deleteLineGrewScrollback' = deleteLineGrewScrollback \/ (nextSb > scrollbackLen)
            /\ dirtyCount' = rows
-           /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+           /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 ClearScrollback ==
     LET nextLen == IF activeScreen = "Alt" THEN scrollbackLen ELSE 0
@@ -217,12 +232,35 @@ ClearScrollback ==
     /\ clearMutatedAlt' = clearMutatedAlt
         \/ (activeScreen = "Alt"
             /\ (nextLen /= scrollbackLen \/ nextHead /= scrollbackHead \/ nextEvicted /= evictedCount))
-    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, hasWidePad>>
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 CarriageReturn ==
     /\ curCol' = 0
     /\ pendingWrap' = FALSE
-    /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
+
+TabForward ==
+    \E nc \in curCol..(cols - 1) :
+        /\ (curCol < cols - 1 => nc > curCol)
+        /\ curCol' = nc
+        /\ pendingWrap' = FALSE
+        /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
+
+TabBackward ==
+    \E nc \in 0..curCol :
+        /\ (curCol > 0 => nc < curCol)
+        /\ curCol' = nc
+        /\ pendingWrap' = FALSE
+        /\ UNCHANGED <<cols, rows, activeScreen, curRow, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
+
+ToggleTabStop ==
+    /\ tabStopsLen' = cols
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, reverseVideo, decstrViolated>>
+
+ToggleReverseVideo ==
+    /\ reverseVideo' = ~reverseVideo
+    /\ dirtyCount' = rows
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, decstrViolated>>
 
 SetScrollRegion ==
     \E t \in 0..(rows - 1), b \in 0..(rows - 1) :
@@ -232,7 +270,7 @@ SetScrollRegion ==
         /\ curRow' = 0
         /\ curCol' = 0
         /\ pendingWrap' = FALSE
-        /\ UNCHANGED <<cols, rows, activeScreen, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+        /\ UNCHANGED <<cols, rows, activeScreen, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, dirtyCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 EnterAltScreen ==
     /\ activeScreen = "Normal"
@@ -249,7 +287,7 @@ EnterAltScreen ==
     /\ scrollBottom' = rows - 1
     /\ dirtyCount' = rows
     /\ hasWidePad' = FALSE
-    /\ UNCHANGED <<cols, rows, scrollbackLen, scrollbackHead, evictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt>>
+    /\ UNCHANGED <<cols, rows, scrollbackLen, scrollbackHead, evictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 ExitAltScreen ==
     /\ activeScreen = "Alt"
@@ -269,7 +307,7 @@ ExitAltScreen ==
     /\ savedEvictedCount' = 0
     /\ dirtyCount' = rows
     /\ hasWidePad' = FALSE
-    /\ UNCHANGED <<cols, rows, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt>>
+    /\ UNCHANGED <<cols, rows, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
 
 Resize ==
     \E rc \in 0..(MaxCols + 1), rr \in 0..(MaxRows + 1) :
@@ -302,12 +340,34 @@ Resize ==
         /\ savedCol' = Min(savedCol, nc - 1)
         /\ dirtyCount' = nr
         /\ hasWidePad' = IF nc < 2 THEN FALSE ELSE hasWidePad
-        /\ UNCHANGED <<activeScreen, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, clearMutatedAlt>>
+        /\ tabStopsLen' = nc
+        /\ UNCHANGED <<activeScreen, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, clearMutatedAlt, graphemeCount, reverseVideo, decstrViolated>>
 
 RenderFlush ==
     /\ dirtyCount > 0
     /\ dirtyCount' = 0
-    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad>>
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, pendingWrap, scrollTop, scrollBottom, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount, tabStopsLen, reverseVideo, decstrViolated>>
+
+SoftReset ==
+    LET nextScreen == activeScreen
+        nextSbLen == scrollbackLen
+        nextSbHead == scrollbackHead
+        nextEvicted == evictedCount
+        nextGraphemes == graphemeCount
+    IN
+    /\ pendingWrap' = FALSE
+    /\ scrollTop' = 0
+    /\ scrollBottom' = rows - 1
+    /\ reverseVideo' = FALSE
+    /\ tabStopsLen' = cols
+    /\ dirtyCount' = IF reverseVideo THEN rows ELSE dirtyCount
+    /\ decstrViolated' = decstrViolated
+        \/ nextScreen /= activeScreen
+        \/ nextSbLen /= scrollbackLen
+        \/ nextSbHead /= scrollbackHead
+        \/ nextEvicted /= evictedCount
+        \/ nextGraphemes /= graphemeCount
+    /\ UNCHANGED <<cols, rows, activeScreen, curRow, curCol, scrollbackLen, scrollbackHead, evictedCount, savedRow, savedCol, savedScrollback, savedScrollbackHead, savedEvictedCount, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, hasWidePad, graphemeCount>>
 
 Reset ==
     /\ activeScreen' = "Normal"
@@ -326,7 +386,10 @@ Reset ==
     /\ savedEvictedCount' = 0
     /\ dirtyCount' = rows
     /\ hasWidePad' = FALSE
-    /\ UNCHANGED <<cols, rows, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt>>
+    /\ graphemeCount' = 0
+    /\ tabStopsLen' = cols
+    /\ reverseVideo' = FALSE
+    /\ UNCHANGED <<cols, rows, partialRegionGrewScrollback, deleteLineGrewScrollback, evictedRegressed, clearMutatedAlt, decstrViolated>>
 
 SetDefaultColors ==
     /\ UNCHANGED vars
@@ -337,16 +400,22 @@ DeviceQuery ==
 Next ==
     \/ PrintChar
     \/ PrintWideCharWrap
+    \/ AttachGrapheme
     \/ LineFeed
     \/ ScrollUp
     \/ DeleteLine
     \/ ClearScrollback
     \/ CarriageReturn
+    \/ TabForward
+    \/ TabBackward
+    \/ ToggleTabStop
+    \/ ToggleReverseVideo
     \/ SetScrollRegion
     \/ EnterAltScreen
     \/ ExitAltScreen
     \/ Resize
     \/ RenderFlush
+    \/ SoftReset
     \/ Reset
     \/ SetDefaultColors
     \/ DeviceQuery
@@ -368,6 +437,10 @@ TypeOK ==
     /\ evictedRegressed \in BOOLEAN
     /\ clearMutatedAlt \in BOOLEAN
     /\ hasWidePad \in BOOLEAN
+    /\ graphemeCount \in 0..MaxGraphemes
+    /\ tabStopsLen \in 1..MaxCols
+    /\ reverseVideo \in BOOLEAN
+    /\ decstrViolated \in BOOLEAN
 
 DimensionsPositive ==
     cols >= 1 /\ rows >= 2
@@ -416,5 +489,15 @@ PartialRegionNeverGrowsScrollback ==
 
 DeleteLineNeverGrowsScrollback ==
     ~deleteLineGrewScrollback
+
+GraphemesBounded ==
+    /\ graphemeCount >= 0
+    /\ graphemeCount <= MaxGraphemes
+
+TabStopsMatchCols ==
+    tabStopsLen = cols
+
+SoftResetPreservesScreenAndScrollback ==
+    ~decstrViolated
 
 =========================================================================

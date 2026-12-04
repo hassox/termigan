@@ -63,6 +63,8 @@ test-wasm: build
 	@node tests/wave1-parser.test.mjs
 	@node tests/wave1-scrollback.test.mjs
 	@node tests/wave1-kitty-keys.test.mjs
+	@node tests/wave2-unicode-vt.test.mjs
+	@node tests/wave2-osc.test.mjs
 	@node tests/fuzz-wasm.test.mjs
 
 test-unit:
@@ -72,6 +74,9 @@ test-unit:
 	@node tests/wave0-web.test.mjs
 	@node tests/wave1-modes.test.mjs
 	@node tests/wave1-canvas-api.test.mjs
+	@node tests/wave2-selection-element.test.mjs
+	@node tests/wave2-box-cursor.test.mjs
+	@node tests/wave2-web-integration.test.mjs
 
 test-browser: build
 	@node tests/browser-layer1.mjs

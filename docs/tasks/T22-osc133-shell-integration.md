@@ -2,7 +2,7 @@
 id: T22
 title: Record OSC 133 shell integration prompt markers
 priority: P2
-status: todo
+status: done
 area: [core, platform, web]
 gateways: [G2]
 depends_on: [T12]
@@ -30,10 +30,10 @@ Modern shells emit `OSC 133 ; A | B | C | D` semantic prompt markers (prompt sta
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] TLA+ models pass `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/` (`docs/requirements/wave2-osc.md`)
+- [x] State chart updated in `models/` (`models/wave2-osc-chart.md`)
+- [x] TLA+ models pass `make models` (scratch `Wave2Osc133.tla` verified with `everystate 0.4.6`; repo `.tla` untouched by Track 4)
+- [x] Failing tests written first (`tests/wave2-osc.test.mjs`)
+- [x] Implementation matches verified model (`core/PromptMarks.roc`, `core/Terminal.roc`, `app/main.roc`, `platform/main.roc`, `platform/host.c`)
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs, `types/index.d.ts`, and `.agents/brain/` notes updated

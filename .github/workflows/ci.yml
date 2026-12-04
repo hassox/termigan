@@ -31,3 +31,33 @@ jobs:
         run: node tests/fuzz-wasm.test.mjs
       - name: Verify esbuild bundler smoke test
         run: npx --yes --package=esbuild@0.25 -- node tests/bundler-smoke.mjs --require
+
+  cross-browser:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install system compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      - name: Install Roc and everystate
+        run: |
+          make install
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build WASM binary
+        run: make build
+      - name: Install Playwright and ${{ matrix.browser }}
+        run: |
+          mkdir -p /tmp/pw
+          echo '{"private":true}' > /tmp/pw/package.json
+          npm --prefix /tmp/pw install --no-save playwright@1.65.2
+          /tmp/pw/node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
+      - name: Run cross-browser verification (${{ matrix.browser }})
+        run: node tests/browser-cross.mjs --browser=${{ matrix.browser }} --playwright=/tmp/pw/node_modules/playwright --require

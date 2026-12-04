@@ -2,7 +2,7 @@
 id: T27
 title: Draw geometric box-drawing and block glyphs and fix wide, styled, and blinking cursor
 priority: P2
-status: todo
+status: done
 area: [web]
 gateways: []
 depends_on: [T13]
@@ -26,8 +26,8 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] Failing/visual tests written first
-- [ ] Implementation complete
-- [ ] `make test` and `make test-pack` pass
-- [ ] `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] Failing/visual tests written first
+- [x] Implementation complete
+- [x] `make test` and `make test-pack` pass
+- [x] `.agents/brain/` notes updated

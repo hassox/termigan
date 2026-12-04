@@ -325,7 +325,7 @@ async function testFlatFrameDecodingAndReadCell() {
         bgR: 200,
         bgG: 150,
         bgB: 220,
-        attrs: 9,
+        attrs: 9 | (1 << 9),
         width: 1,
     });
     const c1 = readCell(row, 1);

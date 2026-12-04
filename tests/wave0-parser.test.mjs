@@ -116,10 +116,10 @@ async function run() {
     frame = engine.render(0, true);
     const uRow = frame.dirtyRows[0];
     for (let i = 0; i < 5; i++) {
-        assert.equal(readCell(uRow, i).attrs, 8);
+        assert.equal(readCell(uRow, i).attrs, 8 | ((i + 1) << 9));
     }
     assert.equal(readCell(uRow, 5).attrs, 0);
-    assert.equal(readCell(uRow, 6).attrs, 8);
+    assert.equal(readCell(uRow, 6).attrs, 8 | (3 << 9));
     assert.equal(readCell(uRow, 7).attrs, 0);
     assert.equal(readCell(uRow, 8).attrs, 0);
 
@@ -133,10 +133,10 @@ async function run() {
     engine.write("\x1b[0;1;38;2;11;22;33;48;5;99mT");
     frame = engine.render(0, true);
     const mRow = frame.dirtyRows[0];
-    assert.equal(readCell(mRow, 0).attrs, 9);
+    assert.equal(readCell(mRow, 0).attrs, 9 | (3 << 9));
     assert.deepEqual([readCell(mRow, 0).fgKind, readCell(mRow, 0).fgR, readCell(mRow, 0).fgG, readCell(mRow, 0).fgB], [2, 255, 100, 0]);
     assert.deepEqual([readCell(mRow, 0).bgKind, readCell(mRow, 0).bgR], [1, 200]);
-    assert.equal(readCell(mRow, 1).attrs, 9);
+    assert.equal(readCell(mRow, 1).attrs, 9 | (3 << 9));
     assert.deepEqual([readCell(mRow, 1).fgKind, readCell(mRow, 1).fgR, readCell(mRow, 1).fgG, readCell(mRow, 1).fgB], [2, 0, 200, 50]);
     assert.equal(readCell(mRow, 2).fgKind, 0);
     assert.equal(readCell(mRow, 2).attrs, 1);

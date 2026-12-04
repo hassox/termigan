@@ -1,0 +1,2462 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Interactive zero-dependency WebAssembly playground for Termigan: mirror scaling, fit live reflow, HTML Popover zoom, recorded VT sessions, themes, and local typing." />
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg" />
+    <title>Termigan — Interactive WebAssembly Terminal Playground</title>
+    <style>
+        :root {
+            --bg-app: #080a0f;
+            --bg-bar: #0e121a;
+            --bg-panel: #121722;
+            --bg-control: #171d2a;
+            --bg-control-hover: #212a3b;
+            --border: #232b39;
+            --border-strong: #323d52;
+            --ink: #e6edf3;
+            --ink-muted: #8b949e;
+            --ink-dim: #646e7a;
+            --accent: #58a6ff;
+            --accent-bg: #163254;
+            --accent-border: #388bfd;
+            --ok: #3fb950;
+            --ok-bg: rgba(63, 185, 80, 0.12);
+            --warn: #d29922;
+            --warn-bg: rgba(210, 153, 34, 0.14);
+            --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            color-scheme: dark;
+            background: var(--bg-app);
+            color: var(--ink);
+            font-family: var(--sans);
+            display: flex;
+            flex-direction: column;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .masthead {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 8px 14px;
+            background: var(--bg-bar);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            user-select: none;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            min-width: 0;
+        }
+
+        .brand-logo {
+            width: 24px;
+            height: 22px;
+            display: block;
+            flex-shrink: 0;
+        }
+
+        .brand-name {
+            font-size: 14px;
+            font-weight: 650;
+            letter-spacing: -0.01em;
+            color: #f0f6fc;
+        }
+
+        .brand-tag {
+            font-family: var(--mono);
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid var(--accent-border);
+            background: var(--accent-bg);
+            color: #9ecbff;
+        }
+
+        .brand-note {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--ink-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .nav-links {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-shrink: 0;
+        }
+
+        .nav-links a {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--ink-muted);
+            text-decoration: none;
+            transition: color 120ms ease;
+        }
+
+        .nav-links a:hover {
+            color: #f0f6fc;
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px 7px;
+            padding: 6px 12px;
+            background: var(--bg-panel);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            user-select: none;
+        }
+
+        .ctrl-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .ctrl-label {
+            font-family: var(--mono);
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--ink-dim);
+            margin-right: 1px;
+        }
+
+        .ctrl-sep {
+            width: 1px;
+            height: 18px;
+            background: var(--border);
+            flex-shrink: 0;
+        }
+
+        .target-badge {
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 4px;
+            background: var(--bg-control);
+            border: 1px solid var(--border-strong);
+            color: var(--accent);
+            cursor: pointer;
+        }
+
+        .target-badge:hover {
+            background: var(--bg-control-hover);
+        }
+
+        select,
+        button {
+            font-family: var(--sans);
+            font-size: 12px;
+            line-height: 1.2;
+            color: var(--ink);
+            background: var(--bg-control);
+            border: 1px solid var(--border-strong);
+            border-radius: 5px;
+            padding: 4px 7px;
+            cursor: pointer;
+            transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+        }
+
+        select {
+            font-family: var(--mono);
+            font-size: 11px;
+            padding: 4px 6px;
+        }
+
+        button:hover,
+        select:hover {
+            background: var(--bg-control-hover);
+            border-color: #46546e;
+        }
+
+        button:focus-visible,
+        select:focus-visible,
+        input:focus-visible,
+        .divider:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        button.mono-btn {
+            font-family: var(--mono);
+            font-size: 11px;
+        }
+
+        button.active {
+            background: var(--accent-bg);
+            border-color: var(--accent-border);
+            color: #ffffff;
+        }
+
+        button.echo-on {
+            border-color: rgba(63, 185, 80, 0.55);
+            background: var(--ok-bg);
+            color: #7ee787;
+        }
+
+        .segmented {
+            display: inline-flex;
+            border-radius: 5px;
+            overflow: hidden;
+            border: 1px solid var(--border-strong);
+        }
+
+        .segmented button {
+            border: none;
+            border-radius: 0;
+            padding: 4px 8px;
+            font-family: var(--mono);
+            font-size: 11px;
+        }
+
+        .segmented button + button {
+            border-left: 1px solid var(--border-strong);
+        }
+
+        .playback-pill {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--ink-muted);
+            padding: 2px 5px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border);
+            min-width: 66px;
+            text-align: center;
+        }
+
+        .playback-pill.playing {
+            color: #79c0ff;
+            border-color: rgba(88, 166, 255, 0.35);
+        }
+
+        .playback-pill.paused {
+            color: #e3b341;
+            border-color: rgba(210, 153, 34, 0.45);
+            background: var(--warn-bg);
+        }
+
+        .font-slider {
+            width: 58px;
+            accent-color: var(--accent);
+            cursor: pointer;
+            margin: 0;
+        }
+
+        .font-value {
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--ink);
+            min-width: 30px;
+            text-align: right;
+        }
+
+        .stage {
+            flex: 1;
+            display: flex;
+            flex-direction: row;
+            min-width: 0;
+            min-height: 0;
+            padding: 10px 12px;
+            gap: 0;
+            overflow: hidden;
+        }
+
+        .stage.dragging {
+            cursor: col-resize;
+            user-select: none;
+        }
+
+        .pane-branch {
+            display: flex;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .pane-card {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            background: #0f1117;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            overflow: hidden;
+            transition: border-color 120ms ease, box-shadow 120ms ease;
+        }
+
+        .pane-card.active-pane {
+            border-color: var(--accent-border);
+            box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.28);
+        }
+
+        .pane-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            background: var(--bg-bar);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+            user-select: none;
+        }
+
+        .pane-heading {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+        }
+
+        .pane-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--ink-dim);
+            flex-shrink: 0;
+        }
+
+        .pane-card.active-pane .pane-dot {
+            background: var(--accent);
+            box-shadow: 0 0 8px rgba(88, 166, 255, 0.7);
+        }
+
+        .pane-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: #f0f6fc;
+            white-space: nowrap;
+        }
+
+        .pane-subtitle {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--ink-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .pane-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .pane-actions button {
+            font-family: var(--mono);
+            font-size: 10px;
+            padding: 2px 7px;
+        }
+
+        .pane-slot {
+            flex: 1;
+            position: relative;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .pane-meta {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px 10px;
+            padding: 5px 10px;
+            background: #0c1017;
+            border-top: 1px solid var(--border);
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--ink-muted);
+            flex-shrink: 0;
+            user-select: none;
+            min-height: 27px;
+        }
+
+        .metric {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+
+        .metric strong {
+            color: var(--ink);
+            font-weight: 600;
+        }
+
+        .status-chip {
+            padding: 1px 6px;
+            border-radius: 3px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .status-chip.ok {
+            background: var(--ok-bg);
+            color: #7ee787;
+            border: 1px solid rgba(63, 185, 80, 0.35);
+        }
+
+        .status-chip.warn {
+            background: var(--warn-bg);
+            color: #e3b341;
+            border: 1px solid rgba(210, 153, 34, 0.4);
+        }
+
+        .status-chip.alt {
+            background: rgba(188, 140, 255, 0.14);
+            color: #d2a8ff;
+            border: 1px solid rgba(188, 140, 255, 0.4);
+        }
+
+        .resize-trail {
+            color: #79c0ff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 100%;
+        }
+
+        .divider {
+            flex: 0 0 12px;
+            position: relative;
+            cursor: col-resize;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .divider::before {
+            content: "";
+            position: absolute;
+            top: 10px;
+            bottom: 10px;
+            width: 2px;
+            border-radius: 2px;
+            background: var(--border);
+            transition: background 120ms ease, width 120ms ease;
+        }
+
+        .divider::after {
+            content: "";
+            position: relative;
+            width: 4px;
+            height: 28px;
+            border-radius: 2px;
+            background: var(--border-strong);
+            transition: background 120ms ease;
+        }
+
+        .divider:hover::before,
+        .divider.active::before {
+            background: var(--accent);
+        }
+
+        .divider:hover::after,
+        .divider.active::after {
+            background: #9ecbff;
+        }
+
+        .inspector {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 6px 14px;
+            background: var(--bg-bar);
+            border-top: 1px solid var(--border);
+            font-family: var(--mono);
+            font-size: 11px;
+            color: var(--ink-muted);
+            flex-shrink: 0;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        .inspector-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            overflow: hidden;
+        }
+
+        .inspector-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--ink-dim);
+            flex-shrink: 0;
+        }
+
+        .inspector-value {
+            color: var(--ink);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .inspector-hint {
+            color: var(--ink-dim);
+            font-size: 10px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        #overlay-controls {
+            inset: 12px 16px auto auto;
+            margin: 0;
+            padding: 6px 10px;
+            border: 1px solid var(--border-strong);
+            border-radius: 8px;
+            background: rgba(14, 18, 26, 0.94);
+            color: var(--ink);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+            font-size: 12px;
+        }
+
+        #overlay-controls:popover-open {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .overlay-label {
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 600;
+            color: #f0f6fc;
+            padding: 0 2px;
+            white-space: nowrap;
+        }
+
+        .overlay-meta {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--ink-muted);
+            white-space: nowrap;
+        }
+
+        .overlay-restore {
+            background: #1f6feb;
+            border-color: #388bfd;
+            color: #ffffff;
+            font-weight: 600;
+        }
+
+        .overlay-restore:hover {
+            background: #388bfd;
+        }
+
+        .error-banner {
+            display: none;
+            padding: 8px 14px;
+            background: #3d1418;
+            border-bottom: 1px solid #f85149;
+            color: #ffdcd7;
+            font-family: var(--mono);
+            font-size: 12px;
+        }
+
+        .error-banner.visible {
+            display: block;
+        }
+
+        @media (max-width: 900px) {
+            .brand-note,
+            .inspector-hint {
+                display: none;
+            }
+        }
+
+        @media (max-width: 720px) {
+            .stage {
+                flex-direction: column;
+                padding: 8px;
+            }
+
+            .divider {
+                flex: 0 0 12px;
+                cursor: row-resize;
+            }
+
+            .divider::before {
+                top: auto;
+                bottom: auto;
+                left: 10px;
+                right: 10px;
+                width: auto;
+                height: 2px;
+            }
+
+            .divider::after {
+                width: 28px;
+                height: 4px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="masthead">
+        <div class="brand">
+            <img class="brand-logo" src="../assets/logo.svg" alt="Termigan logo" width="24" height="22" />
+            <span class="brand-name">Termigan</span>
+            <span class="brand-tag">Playground</span>
+            <span class="brand-note">Pure Roc 0.1.0 &middot; Zero-import WASM &middot; Zero backend</span>
+        </div>
+        <nav class="nav-links" aria-label="Project links">
+            <a href="https://github.com/hassox/termigan" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/hassox/termigan/blob/master/docs/api.md" target="_blank" rel="noopener noreferrer">API</a>
+            <a href="https://www.npmjs.com/package/termigan" target="_blank" rel="noopener noreferrer">npm</a>
+        </nav>
+    </header>
+
+    <div id="error-banner" class="error-banner" role="alert"></div>
+
+    <section class="toolbar" aria-label="Playground controls">
+        <div class="ctrl-group">
+            <span class="ctrl-label">Pane</span>
+            <button id="btn-active-pane" class="target-badge" type="button" title="Switch active target pane">Mirror</button>
+        </div>
+
+        <span class="ctrl-sep" aria-hidden="true"></span>
+
+        <div class="ctrl-group">
+            <label class="ctrl-label" for="session-select">Session</label>
+            <select id="session-select" aria-label="Recorded VT session">
+                <option value="truecolor">Truecolor &amp; ANSI 256</option>
+                <option value="dashboard" selected>Box Drawing &amp; Dashboard</option>
+                <option value="vim">Vim Alternate Screen</option>
+                <option value="reflow">Wide CJK &amp; Reflow Stress</option>
+            </select>
+            <button id="btn-replay" class="mono-btn" type="button" title="Replay recorded session on active pane">Replay</button>
+            <button id="btn-pause" class="mono-btn" type="button" title="Pause or resume playback">Pause</button>
+            <span id="playback-status" class="playback-pill">Ready</span>
+        </div>
+
+        <span class="ctrl-sep" aria-hidden="true"></span>
+
+        <div class="ctrl-group">
+            <span class="ctrl-label">Mode</span>
+            <div class="segmented" role="group" aria-label="Active pane size mode">
+                <button id="btn-mode-mirror" type="button" class="active">Mirror</button>
+                <button id="btn-mode-fit" type="button">Fit</button>
+            </div>
+            <button id="btn-expand" class="mono-btn" type="button" title="Expand active pane via HTML Popover (Ctrl+Shift+E)">Expand</button>
+        </div>
+
+        <span class="ctrl-sep" aria-hidden="true"></span>
+
+        <div class="ctrl-group">
+            <label class="ctrl-label" for="theme-select">Theme</label>
+            <select id="theme-select" aria-label="Terminal theme preset">
+                <option value="dark-github" selected>Dark GitHub</option>
+                <option value="light-paper">Light Paper</option>
+                <option value="solarized-dark">Solarized Dark</option>
+                <option value="nord">Nord</option>
+            </select>
+        </div>
+
+        <div class="ctrl-group">
+            <label class="ctrl-label" for="font-size">Font</label>
+            <input id="font-size" class="font-slider" type="range" min="10" max="20" step="1" value="13" />
+            <span id="font-size-val" class="font-value">13px</span>
+        </div>
+
+        <span class="ctrl-sep" aria-hidden="true"></span>
+
+        <div class="ctrl-group">
+            <button id="btn-ctrlw" class="mono-btn" type="button" title="Inject Ctrl+W via viewer.sendKey({ key: 'w', ctrl: true })">Ctrl+W</button>
+            <button id="btn-echo" class="mono-btn echo-on" type="button" aria-pressed="true" title="Toggle local echo typing sandbox">Echo: On</button>
+        </div>
+    </section>
+
+    <main id="stage" class="stage">
+        <div id="branch-left" class="pane-branch" style="flex: 0.45 1 0%;">
+            <article id="card-left" class="pane-card active-pane">
+                <div class="pane-bar">
+                    <div class="pane-heading">
+                        <span class="pane-dot" aria-hidden="true"></span>
+                        <span class="pane-title">Mirror Pane</span>
+                        <span id="sub-left" class="pane-subtitle">160&times;42 remote grid &middot; scaled tile</span>
+                    </div>
+                    <div class="pane-actions">
+                        <button id="left-mirror" type="button" class="active">Mirror</button>
+                        <button id="left-fit" type="button">Fit</button>
+                        <button id="left-expand" type="button">Expand</button>
+                    </div>
+                </div>
+                <div id="slot-left" class="pane-slot"></div>
+                <div id="meta-left" class="pane-meta"></div>
+            </article>
+        </div>
+
+        <div id="divider" class="divider" role="separator" aria-orientation="vertical" aria-label="Resize terminal panes" aria-valuemin="20" aria-valuemax="80" aria-valuenow="45" tabindex="0" title="Drag to resize panes (double-click to reset)"></div>
+
+        <div id="branch-right" class="pane-branch" style="flex: 0.55 1 0%;">
+            <article id="card-right" class="pane-card">
+                <div class="pane-bar">
+                    <div class="pane-heading">
+                        <span class="pane-dot" aria-hidden="true"></span>
+                        <span class="pane-title">Fit Pane</span>
+                        <span id="sub-right" class="pane-subtitle">drag divider to reflow soft-wrapped lines</span>
+                    </div>
+                    <div class="pane-actions">
+                        <button id="right-mirror" type="button">Mirror</button>
+                        <button id="right-fit" type="button" class="active">Fit</button>
+                        <button id="right-expand" type="button">Expand</button>
+                    </div>
+                </div>
+                <div id="slot-right" class="pane-slot"></div>
+                <div id="meta-right" class="pane-meta"></div>
+            </article>
+        </div>
+    </main>
+
+    <footer class="inspector">
+        <div class="inspector-group">
+            <span class="inspector-label">onInput</span>
+            <span id="input-log" class="inspector-value">Click either terminal and type locally, or click Ctrl+W to inject 0x17</span>
+        </div>
+        <span class="inspector-hint">Drag divider to reflow &middot; Esc restores popover &middot; Double-click divider resets split</span>
+    </footer>
+
+    <div id="overlay-controls" popover="manual" aria-label="Expanded terminal controls">
+        <span id="overlay-label" class="overlay-label">Mirror Pane</span>
+        <span id="overlay-meta" class="overlay-meta"></span>
+        <span class="ctrl-sep" aria-hidden="true"></span>
+        <button id="overlay-mirror" class="mono-btn" type="button">Mirror</button>
+        <button id="overlay-fit" class="mono-btn" type="button">Fit</button>
+        <button id="overlay-replay" class="mono-btn" type="button">Replay</button>
+        <button id="overlay-pause" class="mono-btn" type="button">Pause</button>
+        <button id="overlay-ctrlw" class="mono-btn" type="button">Ctrl+W</button>
+        <span class="ctrl-sep" aria-hidden="true"></span>
+        <button id="overlay-restore" class="overlay-restore" type="button">Restore (Esc)</button>
+    </div>
+
+    <script type="module">
+        import { createTermiganViewer } from "../web/termigan.js";
+
+        const ESC = "\x1b";
+        const CSI = "\x1b[";
+        const RESET = "\x1b[0m";
+        const MIRROR_COLS = 160;
+        const MIRROR_ROWS = 42;
+        const DEFAULT_SPLIT = 0.45;
+        const textDecoder = new TextDecoder();
+
+        const THEMES = {
+            "dark-github": {
+                background: "#0f1117",
+                foreground: "#e6edf3",
+                cursor: "#58a6ff",
+                cursorAccent: "#0f1117",
+                selection: "rgba(88, 166, 255, 0.32)",
+                scrollbarTrack: "rgba(255, 255, 255, 0.06)",
+                scrollbarThumb: "rgba(255, 255, 255, 0.28)",
+                palette: [
+                    "#1f242c", "#f85149", "#3fb950", "#d29922",
+                    "#58a6ff", "#bc8cff", "#39c5cf", "#b1bac4",
+                    "#6e7681", "#ff7b72", "#56d364", "#e3b341",
+                    "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc",
+                ],
+            },
+            "light-paper": {
+                background: "#faf8f4",
+                foreground: "#1f2328",
+                cursor: "#0969da",
+                cursorAccent: "#faf8f4",
+                selection: "rgba(9, 105, 218, 0.22)",
+                scrollbarTrack: "rgba(31, 35, 40, 0.07)",
+                scrollbarThumb: "rgba(31, 35, 40, 0.28)",
+                palette: [
+                    "#24292f", "#cf222e", "#1a7f37", "#9a6700",
+                    "#0969da", "#8250df", "#1b7c83", "#57606a",
+                    "#6e7781", "#a40e26", "#116329", "#7d4e00",
+                    "#218bff", "#6639ba", "#3192aa", "#1f2328",
+                ],
+            },
+            "solarized-dark": {
+                background: "#002b36",
+                foreground: "#839496",
+                cursor: "#93a1a1",
+                cursorAccent: "#002b36",
+                selection: "rgba(38, 139, 210, 0.34)",
+                scrollbarTrack: "rgba(253, 246, 227, 0.06)",
+                scrollbarThumb: "rgba(147, 161, 161, 0.32)",
+                palette: [
+                    "#073642", "#dc322f", "#859900", "#b58900",
+                    "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+                    "#586e75", "#cb4b16", "#657b83", "#839496",
+                    "#93a1a1", "#6c71c4", "#93a1a1", "#fdf6e3",
+                ],
+            },
+            nord: {
+                background: "#2e3440",
+                foreground: "#d8dee9",
+                cursor: "#88c0d0",
+                cursorAccent: "#2e3440",
+                selection: "rgba(136, 192, 208, 0.30)",
+                scrollbarTrack: "rgba(216, 222, 233, 0.06)",
+                scrollbarThumb: "rgba(216, 222, 233, 0.28)",
+                palette: [
+                    "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b",
+                    "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+                    "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b",
+                    "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
+                ],
+            },
+        };
+
+        const SESSION_LABELS = {
+            truecolor: "Truecolor & ANSI 256",
+            dashboard: "Box Drawing & Dashboard",
+            vim: "Vim Alternate Screen",
+            reflow: "Wide CJK & Reflow Stress",
+        };
+
+        function fgRgb(r, g, b) {
+            return `${CSI}38;2;${r};${g};${b}m`;
+        }
+
+        function bgRgb(r, g, b) {
+            return `${CSI}48;2;${r};${g};${b}m`;
+        }
+
+        function fgColonRgb(r, g, b) {
+            return `${CSI}38:2::${r}:${g}:${b}m`;
+        }
+
+        function bgColonRgb(r, g, b) {
+            return `${CSI}48:2::${r}:${g}:${b}m`;
+        }
+
+        function hslToRgb(h, s, l) {
+            const c = (1 - Math.abs(2 * l - 1)) * s;
+            const hp = ((h % 360) + 360) % 360 / 60;
+            const x = c * (1 - Math.abs((hp % 2) - 1));
+            let r1 = 0;
+            let g1 = 0;
+            let b1 = 0;
+            if (hp < 1) {
+                r1 = c;
+                g1 = x;
+            } else if (hp < 2) {
+                r1 = x;
+                g1 = c;
+            } else if (hp < 3) {
+                g1 = c;
+                b1 = x;
+            } else if (hp < 4) {
+                g1 = x;
+                b1 = c;
+            } else if (hp < 5) {
+                r1 = x;
+                b1 = c;
+            } else {
+                r1 = c;
+                b1 = x;
+            }
+            const m = l - c / 2;
+            return [
+                Math.round((r1 + m) * 255),
+                Math.round((g1 + m) * 255),
+                Math.round((b1 + m) * 255),
+            ];
+        }
+
+        function lerpRgb(a, b, t) {
+            const u = Math.max(0, Math.min(1, t));
+            return [
+                Math.round(a[0] + (b[0] - a[0]) * u),
+                Math.round(a[1] + (b[1] - a[1]) * u),
+                Math.round(a[2] + (b[2] - a[2]) * u),
+            ];
+        }
+
+        function fitText(text, width) {
+            if (width <= 0) {
+                return "";
+            }
+            if (text.length >= width) {
+                return text.slice(0, width);
+            }
+            return text + " ".repeat(width - text.length);
+        }
+
+        function meterBar(ratio, width) {
+            const clamped = Math.max(0, Math.min(1, ratio));
+            const filled = Math.round(clamped * width);
+            let out = "";
+            for (let i = 0; i < width; i++) {
+                if (i < filled) {
+                    const pos = width > 1 ? i / (width - 1) : 0;
+                    const color = pos < 0.55
+                        ? lerpRgb([63, 185, 80], [227, 179, 65], pos / 0.55)
+                        : lerpRgb([227, 179, 65], [248, 81, 73], (pos - 0.55) / 0.45);
+                    out += `${fgRgb(color[0], color[1], color[2])}█`;
+                } else {
+                    out += `${CSI}90m░`;
+                }
+            }
+            return out + RESET;
+        }
+
+        function sparkline(values, colorRgb) {
+            const glyphs = "▁▂▃▄▅▆▇█";
+            let out = fgRgb(colorRgb[0], colorRgb[1], colorRgb[2]);
+            for (let i = 0; i < values.length; i++) {
+                const idx = Math.max(0, Math.min(7, Math.round(values[i] * 7)));
+                out += glyphs[idx];
+            }
+            return out + RESET;
+        }
+
+        function boxTop(title, width, borderColor) {
+            const label = title ? ` ${title} ` : "";
+            const inner = Math.max(0, width - 2);
+            const shown = label.length > inner ? label.slice(0, inner) : label;
+            const leftDash = inner > shown.length ? 1 : 0;
+            const rightDash = Math.max(0, inner - shown.length - leftDash);
+            return `${borderColor}╭${"─".repeat(leftDash)}${CSI}1;97m${shown}${RESET}${borderColor}${"─".repeat(rightDash)}╮${RESET}`;
+        }
+
+        function boxBottom(width, borderColor) {
+            return `${borderColor}╰${"─".repeat(Math.max(0, width - 2))}╯${RESET}`;
+        }
+
+        function boxRow(contentAnsi, visibleLen, width, borderColor) {
+            const inner = Math.max(0, width - 2);
+            const pad = Math.max(0, inner - visibleLen);
+            return `${borderColor}│${RESET}${contentAnsi}${" ".repeat(pad)}${borderColor}│${RESET}`;
+        }
+
+        function buildTruecolorSteps(cols) {
+            const w = Math.max(36, Math.min(120, cols - 4));
+            const steps = [];
+            const title = `${ESC}]2;truecolor-ansi256\x07${CSI}?25l${CSI}2J${CSI}H`;
+            const rule = `${fgColonRgb(88, 166, 255)}${"━".repeat(w)}${RESET}\r\n`;
+
+            steps.push({
+                delay: 0,
+                data:
+                    title +
+                    `${bgColonRgb(22, 50, 84)}${fgColonRgb(240, 246, 252)}${CSI}1m TERMIGAN ${RESET}` +
+                    ` ${CSI}1mTruecolor (24-bit), ITU Colon SGR & ANSI 256 Showcase${RESET}\r\n` +
+                    rule +
+                    `${CSI}2mEngine: pure Roc 0.1.0 wasm32 · Parser: SGR semicolon & colon subparams${RESET}\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 90,
+                data:
+                    `${CSI}1;36mSGR Text Attributes${RESET}\r\n` +
+                    `  ${CSI}1mBold (1)${RESET}  ` +
+                    `${CSI}2mDim (2)${RESET}  ` +
+                    `${CSI}3mItalic (3)${RESET}  ` +
+                    `${CSI}4mUnderline (4)${RESET}  ` +
+                    `${CSI}4:3mSubparam UL (4:3)${RESET}  ` +
+                    `${CSI}7m Inverse (7) ${RESET}  ` +
+                    `${CSI}9mStrike (9)${RESET}  ` +
+                    `${CSI}1;3;4;38:2::121:192:255mCombined${RESET}\r\n\r\n`,
+            });
+
+            let ansi16 = `${CSI}1;36mANSI 16 Theme Palette${RESET}\r\n  `;
+            for (let i = 0; i < 8; i++) {
+                ansi16 += `${CSI}4${i}m${i === 0 ? `${CSI}97m` : `${CSI}30m`} ${String(i).padStart(2, "0")} ${RESET} `;
+            }
+            ansi16 += "\r\n  ";
+            for (let i = 0; i < 8; i++) {
+                ansi16 += `${CSI}10${i}m${CSI}30m ${String(i + 8).padStart(2, "0")} ${RESET} `;
+            }
+            ansi16 += "\r\n\r\n";
+            steps.push({ delay: 110, data: ansi16 });
+
+            const gradW = Math.max(28, Math.min(96, cols - 16));
+            const makeHalfBlockRow = (topFn, botFn, useColon) => {
+                let line = "";
+                for (let x = 0; x < gradW; x++) {
+                    const t = gradW > 1 ? x / (gradW - 1) : 0;
+                    const [tr, tg, tb] = topFn(t);
+                    const [br, bg, bb] = botFn(t);
+                    line += useColon
+                        ? `${fgColonRgb(tr, tg, tb)}${bgColonRgb(br, bg, bb)}▀`
+                        : `${fgRgb(tr, tg, tb)}${bgRgb(br, bg, bb)}▀`;
+                }
+                return line + RESET;
+            };
+
+            steps.push({
+                delay: 110,
+                data: `${CSI}1;36m24-bit Truecolor Gradients${RESET} ${CSI}2m(semicolon 38;2;r;g;b & colon 38:2::r:g:b)${RESET}\r\n`,
+            });
+
+            steps.push({
+                delay: 95,
+                data: `  ${CSI}2mHSL 38;2  ${RESET}${makeHalfBlockRow((t) => hslToRgb(t * 360, 0.9, 0.58), (t) => hslToRgb(t * 360, 0.9, 0.42), false)}\r\n`,
+            });
+            steps.push({
+                delay: 95,
+                data: `  ${CSI}2m38:2::rgb ${RESET}${makeHalfBlockRow((t) => hslToRgb((t * 360 + 180) % 360, 0.85, 0.62), (t) => hslToRgb((t * 360 + 180) % 360, 0.85, 0.40), true)}\r\n`,
+            });
+            steps.push({
+                delay: 95,
+                data: `  ${CSI}2mSunset    ${RESET}${makeHalfBlockRow((t) => lerpRgb([25, 25, 112], [255, 140, 66], t), (t) => lerpRgb([13, 18, 48], [239, 71, 111], t), true)}\r\n`,
+            });
+            steps.push({
+                delay: 95,
+                data: `  ${CSI}2mGlacier   ${RESET}${makeHalfBlockRow((t) => lerpRgb([15, 76, 129], [163, 247, 191], t), (t) => lerpRgb([11, 37, 69], [57, 197, 207], t), false)}\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 110,
+                data: `${CSI}1;36mANSI 256 Color Cube${RESET} ${CSI}2m(indices 16..231 via 48:5:n)${RESET}\r\n`,
+            });
+
+            const cell = cols >= 90 ? "  " : " ";
+            for (let g = 0; g < 6; g++) {
+                let row = "  ";
+                for (let r = 0; r < 6; r++) {
+                    for (let b = 0; b < 6; b++) {
+                        const idx = 16 + r * 36 + g * 6 + b;
+                        row += `${CSI}48:5:${idx}m${cell}`;
+                    }
+                    row += `${RESET} `;
+                }
+                steps.push({ delay: 65, data: row + "\r\n" });
+            }
+
+            let gray = `\r\n${CSI}1;36mGrayscale Ramp${RESET} ${CSI}2m(232..255)${RESET}\r\n  `;
+            const gCell = cols >= 78 ? "   " : "  ";
+            for (let idx = 232; idx <= 255; idx++) {
+                gray += `${CSI}48;5;${idx}m${gCell}`;
+            }
+            gray += `${RESET}\r\n\r\n`;
+            steps.push({ delay: 110, data: gray });
+
+            const colonDemo =
+                `${CSI}1;36mITU T.416 Colon SGR Check${RESET}\r\n` +
+                `  ${CSI}38:2::255:107:107m\\x1b[38:2::255:107:107m${RESET}  ` +
+                `${CSI}38:2::86:211:100m\\x1b[38:2::86:211:100m${RESET}  ` +
+                `${CSI}38:2::121:192:255m\\x1b[38:2::121:192:255m${RESET}  ` +
+                `${CSI}38:5:214m\\x1b[38:5:214m${RESET}\r\n\r\n` +
+                `${CSI}32m✓${RESET} Playback complete. Click to type in local echo mode:\r\n` +
+                `${CSI}1;34mtermigan${RESET}${CSI}2m:${RESET}${CSI}36m~${RESET}$ ${CSI}?25h`;
+            steps.push({ delay: 120, data: colonDemo });
+
+            return steps;
+        }
+
+        function buildDashboardWideFrame(tick, cols, rows) {
+            const w = Math.max(120, Math.min(160, cols));
+            const border = fgRgb(62, 76, 102);
+            const accent = fgRgb(88, 166, 255);
+            const dim = `${CSI}2m`;
+            const leftW = Math.floor((w - 2) / 2);
+            const rightW = w - leftW - 2;
+            const lines = [];
+
+            const uptimeSec = 42180 + tick;
+            const hh = String(Math.floor(uptimeSec / 3600)).padStart(2, "0");
+            const mm = String(Math.floor((uptimeSec % 3600) / 60)).padStart(2, "0");
+            const ss = String(uptimeSec % 60).padStart(2, "0");
+            const syncTag = `DEC ?2026 SYNC  FRAME ${String(tick + 1).padStart(2, "0")}/12`;
+            const headLeft = ` TERMIGAN SYS  ${w}x${rows} MIRROR TILE  node=prod-wasm-01  roc=0.1.0  up=${hh}:${mm}:${ss}`;
+            const headGap = Math.max(1, w - 2 - headLeft.length - syncTag.length - 1);
+            lines.push(boxTop("SYSTEM TELEMETRY", w, accent));
+            lines.push(
+                `${accent}│${RESET}${bgRgb(20, 40, 68)}${fgRgb(240, 246, 252)}${CSI}1m${headLeft}${RESET}` +
+                `${bgRgb(20, 40, 68)}${" ".repeat(headGap)}${fgRgb(86, 211, 100)}${syncTag} ${RESET}${accent}│${RESET}`,
+            );
+            lines.push(boxBottom(w, accent));
+
+            const coreLoad = (idx) => {
+                const wave = Math.sin(tick * 0.55 + idx * 0.72) * 0.28 + Math.cos(tick * 0.31 + idx * 1.15) * 0.16;
+                return Math.max(0.08, Math.min(0.96, 0.38 + (idx % 4) * 0.08 + wave));
+            };
+            const halfColW = Math.floor((leftW - 5) / 2);
+            const barW = Math.max(10, halfColW - 11);
+
+            const leftPanel = [boxTop("CPU CORES (16) — LIVE LOAD", leftW, border)];
+            for (let r = 0; r < 8; r++) {
+                const c0 = r;
+                const c1 = r + 8;
+                const l0 = coreLoad(c0);
+                const l1 = coreLoad(c1);
+                const p0 = `${String(Math.round(l0 * 100)).padStart(3, " ")}%`;
+                const p1 = `${String(Math.round(l1 * 100)).padStart(3, " ")}%`;
+                const seg0 = ` ${dim}c${String(c0).padStart(2, "0")}${RESET} ${meterBar(l0, barW)} ${CSI}1m${p0}${RESET}`;
+                const seg1 = `  ${dim}c${String(c1).padStart(2, "0")}${RESET} ${meterBar(l1, barW)} ${CSI}1m${p1}${RESET}`;
+                const vis = 1 + 3 + 1 + barW + 1 + 4 + 2 + 3 + 1 + barW + 1 + 4;
+                leftPanel.push(boxRow(seg0 + seg1, vis, leftW, border));
+            }
+            const sparkW = Math.max(20, leftW - 21);
+            const cpuHist = Array.from({ length: sparkW }, (_, i) => {
+                return Math.max(0.08, Math.min(0.95, 0.48 + Math.sin((tick + i) * 0.35) * 0.25 + Math.cos((tick + i) * 0.17) * 0.15));
+            });
+            const aggPct = Math.round(cpuHist[cpuHist.length - 1] * 100);
+            const histStr = ` ${dim}AVG ${String(aggPct).padStart(3, " ")}%${RESET}  ${sparkline(cpuHist, [88, 166, 255])}`;
+            leftPanel.push(boxRow(histStr, 1 + 8 + 2 + sparkW, leftW, border));
+            leftPanel.push(boxBottom(leftW, border));
+
+            const memRatio = 0.56 + Math.sin(tick * 0.22) * 0.04;
+            const cacheRatio = 0.29 + Math.cos(tick * 0.27) * 0.03;
+            const swapRatio = 0.09;
+            const ioRatio = 0.32 + Math.abs(Math.sin(tick * 0.65)) * 0.45;
+            const rxMbps = (412 + Math.sin(tick * 0.5) * 145).toFixed(1);
+            const txMbps = (188 + Math.cos(tick * 0.42) * 64).toFixed(1);
+            const rBarW = Math.max(16, rightW - 29);
+            const netSparkW = Math.max(20, rightW - 23);
+            const rxHist = Array.from({ length: netSparkW }, (_, i) => Math.max(0.1, Math.min(0.95, 0.52 + Math.sin((tick + i) * 0.4) * 0.32)));
+            const txHist = Array.from({ length: netSparkW }, (_, i) => Math.max(0.08, Math.min(0.92, 0.34 + Math.cos((tick + i) * 0.33) * 0.24)));
+
+            const rightPanel = [boxTop("MEMORY, STORAGE & NETWORK", rightW, border)];
+            const addMetricRow = (label, ratio, suffix) => {
+                const body = ` ${CSI}36m${fitText(label, 8)}${RESET} ${meterBar(ratio, rBarW)} ${CSI}1m${fitText(suffix, 15)}${RESET}`;
+                rightPanel.push(boxRow(body, 1 + 8 + 1 + rBarW + 1 + 15, rightW, border));
+            };
+            addMetricRow("RAM", memRatio, `${(memRatio * 64).toFixed(1)} / 64.0 GiB`);
+            addMetricRow("CACHE", cacheRatio, `${(cacheRatio * 64).toFixed(1)} GiB clean`);
+            addMetricRow("SWAP", swapRatio, `${(swapRatio * 16).toFixed(1)} / 16.0 GiB`);
+            addMetricRow("NVME0", ioRatio, `${Math.round(ioRatio * 1840)} MB/s r/w`);
+            rightPanel.push(boxRow(` ${border}${"─".repeat(Math.max(1, rightW - 4))}${RESET}`, rightW - 3, rightW, border));
+            rightPanel.push(boxRow(
+                ` ${fgRgb(86, 211, 100)}RX${RESET} ${fitText(rxMbps + " Mb/s", 11)} ${sparkline(rxHist, [86, 211, 100])}`,
+                1 + 2 + 1 + 11 + 1 + netSparkW,
+                rightW,
+                border,
+            ));
+            rightPanel.push(boxRow(
+                ` ${fgRgb(210, 168, 255)}TX${RESET} ${fitText(txMbps + " Mb/s", 11)} ${sparkline(txHist, [210, 168, 255])}`,
+                1 + 2 + 1 + 11 + 1 + netSparkW,
+                rightW,
+                border,
+            ));
+            const lat = (1.4 + Math.abs(Math.sin(tick * 0.7)) * 0.9).toFixed(2);
+            const dropText = `p50=${lat}ms  p99=${(Number(lat) * 2.3).toFixed(2)}ms  retrans=0  socket=local`;
+            const dropFit = fitText(dropText, rightW - 4);
+            rightPanel.push(boxRow(` ${dim}${dropFit}${RESET}`, 1 + dropFit.length, rightW, border));
+            const mirrorNote = fitText("Zero outer scrollbars: mirror scales 160x42 to any tile width", rightW - 6);
+            rightPanel.push(boxRow(
+                ` ${fgRgb(86, 211, 100)}●${RESET} ${mirrorNote}`,
+                3 + mirrorNote.length,
+                rightW,
+                border,
+            ));
+            rightPanel.push(boxBottom(rightW, border));
+
+            for (let i = 0; i < leftPanel.length; i++) {
+                lines.push(`${leftPanel[i]}  ${rightPanel[i]}`);
+            }
+
+            const cardW = Math.floor((w - 4) / 3);
+            const card3W = w - cardW * 2 - 4;
+            const cards = [
+                { title: "VT ENGINE", w: cardW, line1: "Roc 0.1.0 -> wasm32 (0 imports)", line2: `Parser state: Ground  dirty=${4 + (tick % 9)} rows`, col: fgRgb(121, 192, 255) },
+                { title: "ALLOCATOR", w: cardW, line1: `Coalescing free-list · ${148 + (tick % 5) * 4} KiB live`, line2: "dispose() invariant: 0 live bytes", col: fgRgb(86, 211, 100) },
+                { title: "FORMAL SPECS", w: card3W, line1: "6 TLA+ gateways · everystate PASS", line2: "G1 Parser .. G6 PtySocketBridge", col: fgRgb(210, 168, 255) },
+            ];
+            lines.push(cards.map((c) => boxTop(c.title, c.w, border)).join("  "));
+            lines.push(cards.map((c) => {
+                const txt = fitText(c.line1, c.w - 4);
+                return boxRow(` ${c.col}${CSI}1m${txt}${RESET}`, 1 + txt.length, c.w, border);
+            }).join("  "));
+            lines.push(cards.map((c) => {
+                const txt = fitText(c.line2, c.w - 4);
+                return boxRow(` ${dim}${txt}${RESET}`, 1 + txt.length, c.w, border);
+            }).join("  "));
+            lines.push(cards.map((c) => boxBottom(c.w, border)).join("  "));
+
+            const procs = [
+                [4102, "termigan", "RUN", 28.4 + Math.sin(tick * 0.6) * 6.2, 4.1, "196M", 4, "02:14.8", "roc build --target=wasm32 --opt=size app/main.roc"],
+                [4118, "termigan", "RUN", 14.2 + Math.cos(tick * 0.5) * 3.8, 2.6, "124M", 2, "00:48.3", "everystate check models/TerminalScreen.tla"],
+                [3891, "dan", "SLP", 6.8 + Math.abs(Math.sin(tick * 0.3)) * 2.1, 1.9, "88M", 1, "11:02.1", "vim core/Terminal.roc +142"],
+                [3640, "dan", "SLP", 3.4 + (tick % 3) * 0.4, 3.2, "152M", 6, "04:19.0", "node tests/fuzz-wasm.test.mjs --seed=42"],
+                [3512, "wasm", "RUN", 11.7 + Math.sin(tick * 0.9) * 4.1, 0.8, "22M", 1, "00:12.4", "canvas-renderer flush (dirty-row binary frame v2)"],
+                [3208, "dan", "SLP", 1.9, 1.4, "64M", 3, "08:55.2", "python3 host/pty-server.py --port 8080"],
+                [2990, "sys", "SLP", 1.2, 0.7, "31M", 2, "44:10.9", "rex block stream com.superlogical.terminal"],
+                [2811, "sys", "SLP", 0.9, 0.5, "19M", 1, "58:01.4", "clang --target=wasm32 -Os -fno-builtin platform/host.c"],
+                [2404, "termigan", "SLP", 0.6, 0.4, "16M", 1, "01:33.7", "node tests/pack.test.mjs (tarball allowlist check)"],
+                [2119, "sys", "SLP", 0.4, 0.3, "12M", 1, "99:12.0", "systemd-journald --flush"],
+                [1904, "dan", "SLP", 0.3, 0.2, "9M", 1, "19:40.2", "tmux attach-session -t termigan-dev"],
+                [1402, "sys", "SLP", 0.1, 0.2, "8M", 1, "120:04.5", "sshd: dan@pts/2"],
+            ];
+
+            lines.push(boxTop("ACTIVE PROCESSES — SORTED BY CPU%", w, border));
+            const cmdW = Math.max(20, w - 62);
+            const headerTxt =
+                ` ${fitText("PID", 6)} ${fitText("USER", 9)} ${fitText("ST", 4)} ` +
+                `${"CPU%".padStart(6)} ${"MEM%".padStart(5)} ${"RSS".padStart(6)} ` +
+                `${"THR".padStart(4)} ${"TIME+".padStart(9)}  ${fitText("COMMAND", cmdW)}`;
+            lines.push(boxRow(`${bgRgb(24, 31, 44)}${CSI}1;97m${fitText(headerTxt, w - 2)}${RESET}`, w - 2, w, border));
+
+            const maxProcRows = Math.max(4, Math.min(procs.length, rows - lines.length - 5));
+            const selectedIdx = tick % maxProcRows;
+            for (let i = 0; i < maxProcRows; i++) {
+                const [pid, user, st, cpu, mem, rss, thr, time, cmd] = procs[i];
+                const isSel = i === selectedIdx;
+                const rowBg = isSel ? bgRgb(22, 50, 84) : i % 2 === 1 ? bgRgb(17, 21, 29) : "";
+                const cpuStr = cpu.toFixed(1).padStart(6);
+                const cpuColor = cpu > 20 ? fgRgb(255, 123, 114) : cpu > 10 ? fgRgb(227, 179, 65) : fgRgb(86, 211, 100);
+                const stColor = st === "RUN" ? fgRgb(86, 211, 100) : dim;
+                const plain =
+                    ` ${String(pid).padEnd(6)} ${fitText(user, 9)} ${fitText(st, 4)} ` +
+                    `${cpuStr} ${mem.toFixed(1).padStart(5)} ${rss.padStart(6)} ` +
+                    `${String(thr).padStart(4)} ${time.padStart(9)}  ${fitText(cmd, cmdW)}`;
+                const styled =
+                    `${rowBg} ${fgRgb(121, 192, 255)}${String(pid).padEnd(6)}${RESET}${rowBg} ` +
+                    `${fitText(user, 9)} ${stColor}${fitText(st, 4)}${RESET}${rowBg} ` +
+                    `${cpuColor}${cpuStr}${RESET}${rowBg} ${mem.toFixed(1).padStart(5)} ${rss.padStart(6)} ` +
+                    `${String(thr).padStart(4)} ${dim}${time.padStart(9)}${RESET}${rowBg}  ` +
+                    `${isSel ? `${CSI}1;97m` : ""}${fitText(cmd, cmdW)}${RESET}`;
+                lines.push(boxRow(styled, plain.length, w, border));
+            }
+            lines.push(boxBottom(w, border));
+
+            let gradBar = "";
+            const gSpan = Math.max(20, w - 34);
+            for (let x = 0; x < gSpan; x++) {
+                const [r, g, b] = lerpRgb([31, 111, 235], [63, 185, 80], x / Math.max(1, gSpan - 1));
+                gradBar += `${fgRgb(r, g, b)}▀`;
+            }
+            lines.push(`${dim} Expand for full-window Popover  ${RESET}${gradBar}${RESET}`);
+
+            const isFinal = tick === 11;
+            const footer = isFinal
+                ? `${fgRgb(86, 211, 100)}✓${RESET} 12 synchronized frames (DEC ?2026) rendered  ${dim}│${RESET}  ${CSI}1;34mtermigan${RESET}$ ${CSI}?25h`
+                : `${accent}▸${RESET} Streaming DEC ?2026 atomic updates (${tick + 1}/12)  ${dim}│  Click Pause or type to inspect${RESET}`;
+            lines.push(footer);
+
+            return `${CSI}?2026h${CSI}H${lines.slice(0, rows).map((l) => `${l}${CSI}K`).join("\r\n")}${CSI}J${CSI}?2026l`;
+        }
+
+        function buildDashboardCompactFrame(tick, cols, rows) {
+            const w = Math.max(42, Math.min(110, cols));
+            const border = fgRgb(62, 76, 102);
+            const accent = fgRgb(88, 166, 255);
+            const dim = `${CSI}2m`;
+            const barW = Math.max(12, w - 22);
+            const lines = [];
+
+            lines.push(boxTop(`TERMIGAN DASHBOARD (${tick + 1}/12)`, w, accent));
+            const tag = fitText(` grid=${cols}x${rows}  DEC ?2026 sync=ON  wasm=0-imports`, w - 2);
+            lines.push(boxRow(`${fgRgb(121, 192, 255)}${tag}${RESET}`, tag.length, w, accent));
+            lines.push(boxBottom(w, accent));
+
+            lines.push(boxTop("CPU & MEMORY", w, border));
+            for (let c = 0; c < 4; c++) {
+                const load = Math.max(0.1, Math.min(0.95, 0.42 + Math.sin(tick * 0.6 + c * 1.1) * 0.32));
+                const pct = `${String(Math.round(load * 100)).padStart(3, " ")}%`;
+                const row = ` ${dim}cpu${c}${RESET} ${meterBar(load, barW)} ${CSI}1m${pct}${RESET}`;
+                lines.push(boxRow(row, 1 + 4 + 1 + barW + 1 + 4, w, border));
+            }
+            const mem = 0.58 + Math.sin(tick * 0.25) * 0.04;
+            lines.push(boxRow(` ${CSI}36mmem ${RESET} ${meterBar(mem, barW)} ${CSI}1m${String(Math.round(mem * 100)).padStart(3)}%${RESET}`, 1 + 4 + 1 + barW + 1 + 4, w, border));
+            const spW = Math.max(14, w - 14);
+            const hist = Array.from({ length: spW }, (_, i) => Math.max(0.1, Math.min(0.95, 0.5 + Math.sin((tick + i) * 0.4) * 0.34)));
+            lines.push(boxRow(` ${dim}net ${RESET}  ${sparkline(hist, [86, 211, 100])}`, 7 + spW, w, border));
+            lines.push(boxBottom(w, border));
+
+            lines.push(boxTop("PROCESSES", w, border));
+            const procs = [
+                ["4102", "RUN", (27.5 + Math.sin(tick * 0.5) * 6).toFixed(1), "roc build --target=wasm32 app/main.roc"],
+                ["4118", "RUN", (14.1 + Math.cos(tick * 0.4) * 4).toFixed(1), "everystate models/TerminalScreen.tla"],
+                ["3891", "SLP", "6.8", "vim core/Terminal.roc"],
+                ["3512", "RUN", (11.2 + Math.sin(tick * 0.8) * 3).toFixed(1), "canvas-renderer dirty-row flush"],
+                ["3208", "SLP", "1.9", "host/pty-server.py --port 8080"],
+            ];
+            const cmdW = Math.max(10, w - 24);
+            for (let i = 0; i < procs.length; i++) {
+                const [pid, st, cpu, cmd] = procs[i];
+                const sel = i === tick % procs.length;
+                const bg = sel ? bgRgb(22, 50, 84) : "";
+                const plain = ` ${pid} ${st} ${cpu.padStart(5)}%  ${fitText(cmd, cmdW)}`;
+                const styled = `${bg} ${fgRgb(121, 192, 255)}${pid}${RESET}${bg} ${st === "RUN" ? fgRgb(86, 211, 100) : dim}${st}${RESET}${bg} ${fgRgb(227, 179, 65)}${cpu.padStart(5)}%${RESET}${bg}  ${fitText(cmd, cmdW)}${RESET}`;
+                lines.push(boxRow(styled, plain.length, w, border));
+            }
+            lines.push(boxBottom(w, border));
+
+            const footer = tick === 11
+                ? `${fgRgb(86, 211, 100)}✓${RESET} DEC ?2026 sync complete  ${CSI}1;34mtermigan${RESET}$ ${CSI}?25h`
+                : `${accent}▸${RESET} Synchronized update ${tick + 1}/12`;
+            lines.push(footer);
+
+            return `${CSI}?2026h${CSI}H${lines.slice(0, rows).map((l) => `${l}${CSI}K`).join("\r\n")}${CSI}J${CSI}?2026l`;
+        }
+
+        function buildDashboardSteps(cols, rows) {
+            const steps = [];
+            steps.push({
+                delay: 0,
+                data: `${ESC}]2;termigan-dashboard\x07${CSI}?25l${CSI}2J${CSI}H`,
+            });
+            for (let tick = 0; tick < 12; tick++) {
+                const frame = cols >= 120
+                    ? buildDashboardWideFrame(tick, cols, rows)
+                    : buildDashboardCompactFrame(tick, cols, rows);
+                steps.push({
+                    delay: tick === 0 ? 10 : 280,
+                    data: frame,
+                });
+            }
+            return steps;
+        }
+
+        function highlightRocLine(line) {
+            const kw = fgRgb(255, 123, 114);
+            const ty = fgRgb(121, 192, 255);
+            const fn = fgRgb(210, 168, 255);
+            const str = fgRgb(165, 214, 255);
+            const num = fgRgb(242, 204, 96);
+            const tokenRe = /("[^"]*")|\b(module|import|exposing|when|is|if|then|else|expect|return)\b|\b(Terminal|Screen|Row|Cell|List|U16|U32|U64|Bool|Str|Try|Ok|Err)\b|\b(resize|write_bytes|dirty_count|reflow_grid|render_frame|count_if)\b|\b(\d+)\b/g;
+            return line.replace(tokenRe, (match, mStr, mKw, mTy, mFn, mNum) => {
+                if (mStr) {
+                    return `${str}${match}${RESET}`;
+                }
+                if (mKw) {
+                    return `${kw}${match}${RESET}`;
+                }
+                if (mTy) {
+                    return `${ty}${match}${RESET}`;
+                }
+                if (mFn) {
+                    return `${fn}${match}${RESET}`;
+                }
+                if (mNum) {
+                    return `${num}${match}${RESET}`;
+                }
+                return match;
+            });
+        }
+
+        function buildVimFrame(cols, rows, codeLines, cursorRow, cursorCol, mode, cmdLine) {
+            const w = Math.max(36, cols);
+            const h = Math.max(10, rows);
+            const bodyRows = h - 2;
+            const out = [`${CSI}?2026h${CSI}?25l${CSI}H`];
+            for (let r = 0; r < bodyRows; r++) {
+                if (r < codeLines.length) {
+                    const numStr = String(r + 1).padStart(3, " ");
+                    const isCur = r === cursorRow;
+                    const numColor = isCur ? `${CSI}1;33m` : `${CSI}90m`;
+                    const rawLine = codeLines[r].slice(0, Math.max(0, w - 5));
+                    const hl = highlightRocLine(rawLine);
+                    const bg = isCur ? bgRgb(26, 33, 46) : "";
+                    out.push(`${bg}${numColor}${numStr} ${RESET}${bg}${hl}${CSI}K${RESET}\r\n`);
+                } else {
+                    out.push(`${CSI}34m~${CSI}K${RESET}\r\n`);
+                }
+            }
+
+            const modeBg = mode === "INSERT"
+                ? bgRgb(46, 160, 67)
+                : mode === "COMMAND"
+                    ? bgRgb(210, 153, 34)
+                    : bgRgb(56, 139, 253);
+            const modeText = ` ${mode} `;
+            const fileText = ` core/Terminal.roc [+] `;
+            const rightText = ` roc · utf-8 · ${cursorRow + 1}:${cursorCol + 1} `;
+            const gap = Math.max(0, w - modeText.length - fileText.length - rightText.length);
+            out.push(
+                `${modeBg}${fgRgb(13, 17, 23)}${CSI}1m${modeText}${RESET}` +
+                `${bgRgb(33, 38, 45)}${fgRgb(230, 237, 243)}${fileText}${" ".repeat(gap)}${fgRgb(139, 148, 158)}${rightText}${CSI}K${RESET}\r\n`,
+            );
+            out.push(`${fitText(cmdLine, w)}${CSI}K`);
+
+            if (mode === "COMMAND") {
+                out.push(`${CSI}${h};${Math.min(w, cmdLine.length + 1)}H${CSI}?25h${CSI}?2026l`);
+            } else {
+                const screenRow = Math.max(1, Math.min(bodyRows, cursorRow + 1));
+                const screenCol = Math.max(5, Math.min(w, cursorCol + 5));
+                out.push(`${CSI}${screenRow};${screenCol}H${CSI}?25h${CSI}?2026l`);
+            }
+            return out.join("");
+        }
+
+        function buildVimSteps(cols, rows) {
+            const preamble = [
+                `${ESC}]2;shell — ~/termigan\x07${CSI}2J${CSI}H`,
+                `${CSI}1;34mdan@termigan${RESET}:${CSI}36m~/work/termigan${RESET}$ git log --oneline -n 5\r\n`,
+                `${CSI}33mae673b0${RESET} Merge pull request #2 from hassox/wave-1\r\n`,
+                `${CSI}33md25c356${RESET} chore(wave-1): integrate Wave 1 tracks and fix mouse U32 overflows\r\n`,
+                `${CSI}33medf1c7e${RESET} Merge branch 'wave-1-track-5-kitty-keys' into wave-1\r\n`,
+                `${CSI}33m91c0f12${RESET} feat(parser): support ITU colon SGR and DEC ?2026 sync output\r\n`,
+                `${CSI}33m4a72b09${RESET} feat(screen): reflow soft-wrapped lines inside Roc wasm32\r\n`,
+                `${CSI}1;34mdan@termigan${RESET}:${CSI}36m~/work/termigan${RESET}$ make test-roc\r\n`,
+                `${CSI}32m0 failed and 84 passed in 142 ms.${RESET}\r\n`,
+                `${CSI}1;34mdan@termigan${RESET}:${CSI}36m~/work/termigan${RESET}$ ls core/\r\n`,
+                `Cell.roc  FrameCodec.roc  KeyEncoder.roc  Layer2Tests.roc  Parser.roc  Screen.roc  Terminal.roc\r\n`,
+                `${CSI}2m(normal screen lines preserved across DEC ?1049h / ?1049l alternate screen)${RESET}\r\n`,
+                `${CSI}1;34mdan@termigan${RESET}:${CSI}36m~/work/termigan${RESET}$ `,
+            ].join("");
+
+            const baseCode = [
+                "module [Terminal, write_bytes, resize, dirty_count]",
+                "",
+                "import Screen exposing [Screen, Row]",
+                "import Parser exposing [Parser]",
+                "",
+                "Terminal : {",
+                "    screen : Screen,",
+                "    alt_screen : Bool,",
+                "    cols : U16,",
+                "    rows : U16,",
+                "    scrollback_cap : U32,",
+                "}",
+                "",
+                "resize : Terminal, U16, U16 -> Terminal",
+                "resize = |term, next_cols, next_rows|",
+                "    next = Screen.reflow_grid(term.screen, next_cols, next_rows)",
+                "    { ..term, screen: next, cols: next_cols, rows: next_rows }",
+                "",
+                "dirty_count : Terminal -> U64",
+                "dirty_count = |term|",
+                "    0",
+            ];
+
+            const steps = [
+                { delay: 0, data: preamble },
+                { delay: 420, data: "vim core/Terminal.roc" },
+                { delay: 420, data: "\r\n" },
+                {
+                    delay: 180,
+                    data:
+                        `${ESC}]2;vim core/Terminal.roc\x07` +
+                        `${CSI}?1049h${CSI}?1h` +
+                        buildVimFrame(cols, rows, baseCode, 13, 0, "NORMAL", "\"core/Terminal.roc\" 21L, 488B  [?1049h alt-screen + ?1h app-cursor]"),
+                },
+                {
+                    delay: 480,
+                    data: buildVimFrame(cols, rows, baseCode, 16, 4, "NORMAL", ""),
+                },
+                {
+                    delay: 420,
+                    data: buildVimFrame(cols, rows, baseCode, 20, 4, "NORMAL", ""),
+                },
+            ];
+
+            const typed = "List.count_if(term.screen.rows, |row| row.dirty)";
+            const chunks = [
+                "List.",
+                "List.count_if(",
+                "List.count_if(term.screen.rows, ",
+                "List.count_if(term.screen.rows, |row| ",
+                typed,
+            ];
+            for (let i = 0; i < chunks.length; i++) {
+                const updated = baseCode.slice();
+                updated[20] = `    ${chunks[i]}`;
+                steps.push({
+                    delay: 260,
+                    data: buildVimFrame(cols, rows, updated, 20, 4 + chunks[i].length, "INSERT", "-- INSERT --"),
+                });
+            }
+
+            const finalCode = baseCode.slice();
+            finalCode[20] = `    ${typed}`;
+
+            steps.push({
+                delay: 420,
+                data: buildVimFrame(cols, rows, finalCode, 20, 4 + typed.length - 1, "NORMAL", ""),
+            });
+            steps.push({
+                delay: 360,
+                data: buildVimFrame(cols, rows, finalCode, 20, 4, "COMMAND", ":w"),
+            });
+            steps.push({
+                delay: 420,
+                data: buildVimFrame(cols, rows, finalCode, 20, 4, "NORMAL", "\"core/Terminal.roc\" 21L, 535B written  (Pause now to test ArrowUp -> \\x1bOA)"),
+            });
+            steps.push({
+                delay: 1500,
+                data: buildVimFrame(cols, rows, finalCode, 20, 4, "COMMAND", ":q"),
+            });
+            steps.push({
+                delay: 420,
+                data:
+                    `${CSI}?1l${CSI}?1049l${CSI}?25h` +
+                    `${ESC}]2;shell — ~/termigan\x07` +
+                    `${CSI}32m✓ Exited vim via DEC ?1049l — normal screen & scrollback restored cleanly.${RESET}\r\n` +
+                    `${CSI}1;34mdan@termigan${RESET}:${CSI}36m~/work/termigan${RESET}$ `,
+            });
+
+            return steps;
+        }
+
+        function buildReflowSteps() {
+            const steps = [];
+            let history = `${ESC}]2;reflow-cjk\x07${CSI}2J${CSI}H`;
+            for (let i = 1; i <= 14; i++) {
+                const ts = `14:22:${String(i).padStart(2, "0")}.${String(i * 67 % 1000).padStart(3, "0")}`;
+                history += `${CSI}90m[${ts}]${RESET} ${CSI}32mINFO${RESET} scrollback line #${String(i).padStart(2, "0")} — stored in normal-screen history ring (scroll up with wheel or scrollbar)\r\n`;
+            }
+            steps.push({ delay: 0, data: history });
+
+            steps.push({
+                delay: 80,
+                data:
+                    `\r\n${bgRgb(22, 50, 84)}${fgRgb(240, 246, 252)}${CSI}1m REFLOW & WIDE CJK ${RESET} ` +
+                    `${CSI}1mDrag the center divider or adjust Font size to reflow live${RESET}\r\n` +
+                    `${CSI}2mEvery paragraph below is written without hard newlines so Roc WASM wraps and unwraps cells dynamically.${RESET}\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 120,
+                data:
+                    `${CSI}1;36m▸ Soft-wrapped prose${RESET}\r\n` +
+                    `Termigan runs a pure Roc 0.1.0 VT engine inside a zero-import WebAssembly module. When this pane is in ` +
+                    `${fgRgb(121, 192, 255)}"fit"${RESET} mode, dragging the split divider recalculates columns and rows at ` +
+                    `${fgRgb(227, 179, 65)}fontSize${RESET}, joins logical wrapped rows back together inside WebAssembly, ` +
+                    `re-wraps them to the new width, preserves cursor coordinates, and emits ${fgRgb(86, 211, 100)}onResize(cols, rows)${RESET} ` +
+                    `only when grid dimensions change. Selecting across wrapped rows and pressing Ctrl+Shift+C joins soft-wrapped lines without artificial line breaks.\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 140,
+                data:
+                    `${CSI}1;35m▸ Japanese (日本語 · 2-cell wide glyphs)${RESET}\r\n` +
+                    `日本語のターミナル表示と動的折り返しテスト：全角文字は2セル幅として正確に配置されます。` +
+                    `中央の分割バーを左右にドラッグすると、WebAssembly内の${fgRgb(121, 192, 255)}Roc${RESET}エンジンが` +
+                    `ソフトラップされた行をリアルタイムに再配置し、行末で2セル文字が分断される場合は次の行へ綺麗に折り返します。\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 140,
+                data:
+                    `${CSI}1;33m▸ Chinese (中文 · 宽字符动态重排)${RESET}\r\n` +
+                    `中文宽字符排版与动态重排验证：当您拖动中间分隔条或调整字体大小滑块时，` +
+                    `所有软换行段落都会在 ${fgRgb(86, 211, 100)}dist/termigan.wasm${RESET} 核心中平滑重排，无需重新连接后端，也不会丢失滚动历史记录。\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 140,
+                data:
+                    `${CSI}1;32m▸ Korean (한국어 · 리플로우 검증)${RESET}\r\n` +
+                    `한국어 터미널 리플로우 테스트: 분할선을 드래그하거나 창 크기를 바꾸면 소프트 랩으로 이어진 문장이 ` +
+                    `실시간으로 재배치되며, 2셀 폭 문자와 ASCII 토큰(${fgRgb(210, 168, 255)}onResize${RESET}, ${fgRgb(210, 168, 255)}setFontSize${RESET})이 자연스럽게 정렬됩니다.\r\n\r\n`,
+            });
+
+            steps.push({
+                delay: 140,
+                data:
+                    `${CSI}1;34m▸ Long unbroken trace line${RESET}\r\n` +
+                    `${CSI}90m2026-12-04T05:32:18.409Z${RESET} ${fgRgb(86, 211, 100)}200 OK${RESET} ` +
+                    `method=GET path=/api/v1/sessions/prod-7f9c/blocks/terminal/snapshot ` +
+                    `format=vt extra_cursor=true extra_modes=true extra_style=true bytes=18492 duration_ms=1.84 region=us-central1\r\n\r\n` +
+                    `${CSI}32m✓${RESET} Try dragging the divider left/right, scrolling up, or typing here:\r\n` +
+                    `${CSI}1;34mfit${RESET}${CSI}2m:${RESET}${CSI}36m~${RESET}$ ${CSI}?25h`,
+            });
+
+            return steps;
+        }
+
+        function buildSessionSteps(sessionId, cols, rows) {
+            if (sessionId === "truecolor") {
+                return buildTruecolorSteps(cols);
+            }
+            if (sessionId === "dashboard") {
+                return buildDashboardSteps(cols, rows);
+            }
+            if (sessionId === "vim") {
+                return buildVimSteps(cols, rows);
+            }
+            return buildReflowSteps();
+        }
+
+        function charCellWidth(ch) {
+            const cp = ch.codePointAt(0) || 0;
+            if (
+                (cp >= 0x1100 && cp <= 0x115f) ||
+                (cp >= 0x2e80 && cp <= 0xa4cf) ||
+                (cp >= 0xac00 && cp <= 0xd7a3) ||
+                (cp >= 0xf900 && cp <= 0xfaff) ||
+                (cp >= 0xfe10 && cp <= 0xfe6f) ||
+                (cp >= 0xff00 && cp <= 0xff60) ||
+                (cp >= 0xffe0 && cp <= 0xffe6) ||
+                (cp >= 0x20000 && cp <= 0x3fffd)
+            ) {
+                return 2;
+            }
+            return 1;
+        }
+
+        function formatBytesSummary(bytes) {
+            const hex = Array.from(bytes.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join(" ");
+            const suffix = bytes.length > 16 ? ` … (${bytes.length}B)` : "";
+            let preview = "";
+            for (let i = 0; i < bytes.length && preview.length < 32; i++) {
+                const b = bytes[i];
+                if (b === 0x1b) {
+                    preview += "\\x1b";
+                } else if (b === 0x0d) {
+                    preview += "\\r";
+                } else if (b === 0x0a) {
+                    preview += "\\n";
+                } else if (b === 0x09) {
+                    preview += "\\t";
+                } else if (b === 0x7f) {
+                    preview += "DEL";
+                } else if (b < 0x20) {
+                    preview += `^${String.fromCharCode(b + 64)}`;
+                } else if (b >= 0x20 && b < 0x7f) {
+                    preview += String.fromCharCode(b);
+                } else {
+                    preview = textDecoder.decode(bytes).replace(/\r/g, "\\r").replace(/\n/g, "\\n").slice(0, 32);
+                    break;
+                }
+            }
+            return `${hex}${suffix}  ("${preview}")`;
+        }
+
+        const errorBanner = document.getElementById("error-banner");
+        const stageEl = document.getElementById("stage");
+        const branchLeft = document.getElementById("branch-left");
+        const branchRight = document.getElementById("branch-right");
+        const dividerEl = document.getElementById("divider");
+
+        const activePaneBtn = document.getElementById("btn-active-pane");
+        const sessionSelect = document.getElementById("session-select");
+        const replayBtn = document.getElementById("btn-replay");
+        const pauseBtn = document.getElementById("btn-pause");
+        const playbackStatusEl = document.getElementById("playback-status");
+        const modeMirrorBtn = document.getElementById("btn-mode-mirror");
+        const modeFitBtn = document.getElementById("btn-mode-fit");
+        const expandBtn = document.getElementById("btn-expand");
+        const themeSelect = document.getElementById("theme-select");
+        const fontSlider = document.getElementById("font-size");
+        const fontValueEl = document.getElementById("font-size-val");
+        const ctrlWBtn = document.getElementById("btn-ctrlw");
+        const echoBtn = document.getElementById("btn-echo");
+        const inputLogEl = document.getElementById("input-log");
+
+        const overlayControls = document.getElementById("overlay-controls");
+        const overlayLabel = document.getElementById("overlay-label");
+        const overlayMeta = document.getElementById("overlay-meta");
+        const overlayMirrorBtn = document.getElementById("overlay-mirror");
+        const overlayFitBtn = document.getElementById("overlay-fit");
+        const overlayReplayBtn = document.getElementById("overlay-replay");
+        const overlayPauseBtn = document.getElementById("overlay-pause");
+        const overlayCtrlWBtn = document.getElementById("overlay-ctrlw");
+        const overlayRestoreBtn = document.getElementById("overlay-restore");
+
+        let localEcho = true;
+        let splitRatio = DEFAULT_SPLIT;
+        let activePane = null;
+        let expandedPane = null;
+        let readoutRaf = 0;
+        const inputHistory = [];
+
+        function showError(message) {
+            errorBanner.textContent = message;
+            errorBanner.classList.add("visible");
+        }
+
+        function applySplitRatio(next) {
+            splitRatio = Math.max(0.2, Math.min(0.8, next));
+            branchLeft.style.flex = `${splitRatio.toFixed(4)} 1 0%`;
+            branchRight.style.flex = `${(1 - splitRatio).toFixed(4)} 1 0%`;
+            dividerEl.setAttribute("aria-valuenow", String(Math.round(splitRatio * 100)));
+            scheduleReadouts();
+        }
+
+        function stopPlaybackTimer(pane) {
+            if (pane.timerId !== null) {
+                clearTimeout(pane.timerId);
+                pane.timerId = null;
+            }
+        }
+
+        function writeFromPlayback(pane, data) {
+            pane.writingPlayback = true;
+            try {
+                pane.viewer.write(data);
+            } finally {
+                pane.writingPlayback = false;
+            }
+        }
+
+        function runNextStep(pane) {
+            if (!pane.playing || pane.paused) {
+                return;
+            }
+            if (pane.stepIndex >= pane.steps.length) {
+                pane.playing = false;
+                pane.paused = false;
+                syncToolbar();
+                scheduleReadouts();
+                return;
+            }
+            const step = pane.steps[pane.stepIndex];
+            pane.stepIndex += 1;
+            writeFromPlayback(pane, step.data);
+            syncToolbar();
+            scheduleReadouts();
+
+            if (pane.stepIndex >= pane.steps.length) {
+                pane.playing = false;
+                pane.paused = false;
+                syncToolbar();
+                scheduleReadouts();
+                return;
+            }
+            const nextDelay = pane.steps[pane.stepIndex].delay;
+            pane.timerId = setTimeout(() => {
+                pane.timerId = null;
+                runNextStep(pane);
+            }, nextDelay);
+        }
+
+        function playSession(pane, sessionId) {
+            stopPlaybackTimer(pane);
+            pane.sessionId = sessionId;
+            pane.customTitle = "";
+            pane.lineChars = [];
+            pane.viewer.reset();
+            const state = pane.viewer.getState();
+            pane.steps = buildSessionSteps(sessionId, state.cols, state.rows);
+            pane.stepIndex = 0;
+            pane.playing = true;
+            pane.paused = false;
+            runNextStep(pane);
+        }
+
+        function togglePause(pane) {
+            if (!pane.playing) {
+                playSession(pane, pane.sessionId);
+                return;
+            }
+            if (pane.paused) {
+                pane.paused = false;
+                const delay = pane.stepIndex < pane.steps.length ? Math.min(180, pane.steps[pane.stepIndex].delay) : 0;
+                pane.timerId = setTimeout(() => {
+                    pane.timerId = null;
+                    runNextStep(pane);
+                }, delay);
+            } else {
+                pane.paused = true;
+                stopPlaybackTimer(pane);
+            }
+            syncToolbar();
+        }
+
+        function eraseChars(pane, count) {
+            let cells = 0;
+            for (let i = 0; i < count && pane.lineChars.length > 0; i++) {
+                cells += charCellWidth(pane.lineChars.pop());
+            }
+            if (cells > 0) {
+                writeFromPlayback(pane, "\b".repeat(cells) + " ".repeat(cells) + "\b".repeat(cells));
+            }
+            return cells;
+        }
+
+        function handleLocalEcho(pane, bytes) {
+            if (pane.playing && !pane.paused) {
+                pane.paused = true;
+                stopPlaybackTimer(pane);
+                writeFromPlayback(pane, `${CSI}?25h`);
+                syncToolbar();
+            }
+
+            if (bytes.length === 1) {
+                const b = bytes[0];
+                if (b === 0x0d) {
+                    pane.lineChars = [];
+                    writeFromPlayback(pane, "\r\n");
+                    return;
+                }
+                if (b === 0x7f || b === 0x08) {
+                    eraseChars(pane, 1);
+                    return;
+                }
+                if (b === 0x17) {
+                    let removeCount = 0;
+                    let idx = pane.lineChars.length - 1;
+                    while (idx >= 0 && pane.lineChars[idx] === " ") {
+                        removeCount += 1;
+                        idx -= 1;
+                    }
+                    while (idx >= 0 && pane.lineChars[idx] !== " ") {
+                        removeCount += 1;
+                        idx -= 1;
+                    }
+                    if (removeCount > 0) {
+                        eraseChars(pane, removeCount);
+                    } else {
+                        writeFromPlayback(pane, `${CSI}2;33m^W${RESET}`);
+                    }
+                    return;
+                }
+                if (b === 0x03) {
+                    pane.lineChars = [];
+                    writeFromPlayback(pane, `${CSI}31m^C${RESET}\r\n`);
+                    return;
+                }
+                if (b === 0x15) {
+                    eraseChars(pane, pane.lineChars.length);
+                    return;
+                }
+                if (b === 0x0c) {
+                    pane.lineChars = [];
+                    writeFromPlayback(pane, `${CSI}2J${CSI}H`);
+                    return;
+                }
+                if (b === 0x09) {
+                    pane.lineChars.push(" ", " ");
+                    writeFromPlayback(pane, "  ");
+                    return;
+                }
+                if (b < 0x20) {
+                    writeFromPlayback(pane, `${CSI}2m^${String.fromCharCode(b + 64)}${RESET}`);
+                    return;
+                }
+            }
+
+            if (bytes[0] === 0x1b) {
+                const str = textDecoder.decode(bytes);
+                if (str.startsWith("\x1b[200~") && str.endsWith("\x1b[201~")) {
+                    const inner = str.slice(6, -6);
+                    echoText(pane, inner);
+                    return;
+                }
+                if (str === "\x1b[A" || str === "\x1bOA") {
+                    writeFromPlayback(pane, "\x1b[A");
+                } else if (str === "\x1b[B" || str === "\x1bOB") {
+                    writeFromPlayback(pane, "\x1b[B");
+                } else if (str === "\x1b[C" || str === "\x1bOC") {
+                    writeFromPlayback(pane, "\x1b[C");
+                } else if (str === "\x1b[D" || str === "\x1bOD") {
+                    writeFromPlayback(pane, "\x1b[D");
+                }
+                return;
+            }
+
+            echoText(pane, textDecoder.decode(bytes));
+        }
+
+        function echoText(pane, text) {
+            let out = "";
+            for (const ch of text) {
+                const cp = ch.codePointAt(0) || 0;
+                if (ch === "\r" || ch === "\n") {
+                    pane.lineChars = [];
+                    out += "\r\n";
+                } else if (cp >= 0x20 && cp !== 0x7f) {
+                    pane.lineChars.push(ch);
+                    out += ch;
+                }
+            }
+            if (out) {
+                writeFromPlayback(pane, out);
+            }
+        }
+
+        function syncOverlay() {
+            const canPopover = typeof overlayControls.showPopover === "function";
+            if (!expandedPane) {
+                if (canPopover && overlayControls.matches(":popover-open")) {
+                    try {
+                        overlayControls.hidePopover();
+                    } catch {}
+                }
+                return;
+            }
+            const st = expandedPane.viewer.getState();
+            overlayLabel.textContent = expandedPane.label;
+            overlayMeta.textContent = `${st.cols}×${st.rows} · ${st.sizeMode} · ${st.fontSize.toFixed(1)}px`;
+            overlayMirrorBtn.classList.toggle("active", st.sizeMode === "mirror");
+            overlayFitBtn.classList.toggle("active", st.sizeMode === "fit");
+            overlayPauseBtn.textContent = expandedPane.playing
+                ? (expandedPane.paused ? "Resume" : "Pause")
+                : "Replay";
+
+            if (canPopover) {
+                if (overlayControls.matches(":popover-open")) {
+                    try {
+                        overlayControls.hidePopover();
+                    } catch {}
+                }
+                try {
+                    overlayControls.showPopover();
+                } catch {}
+            }
+        }
+
+        function syncPaneButtons(pane) {
+            const st = pane.viewer.getState();
+            pane.mirrorBtn.classList.toggle("active", st.sizeMode === "mirror");
+            pane.fitBtn.classList.toggle("active", st.sizeMode === "fit");
+            pane.expandBtn.classList.toggle("active", st.expanded);
+            pane.expandBtn.textContent = st.expanded ? "Restore" : "Expand";
+            pane.card.classList.toggle("active-pane", pane === activePane);
+            pane.subtitleEl.textContent = pane.customTitle
+                ? `${SESSION_LABELS[pane.sessionId]} · ${pane.customTitle}`
+                : SESSION_LABELS[pane.sessionId];
+        }
+
+        function syncToolbar() {
+            if (!activePane) {
+                return;
+            }
+            const st = activePane.viewer.getState();
+            activePaneBtn.textContent = activePane.shortLabel;
+            sessionSelect.value = activePane.sessionId;
+            modeMirrorBtn.classList.toggle("active", st.sizeMode === "mirror");
+            modeFitBtn.classList.toggle("active", st.sizeMode === "fit");
+            expandBtn.classList.toggle("active", st.expanded);
+            expandBtn.textContent = st.expanded ? "Restore" : "Expand";
+
+            playbackStatusEl.classList.remove("playing", "paused");
+            if (activePane.playing && activePane.paused) {
+                pauseBtn.textContent = "Resume";
+                playbackStatusEl.textContent = `Paused ${activePane.stepIndex}/${activePane.steps.length}`;
+                playbackStatusEl.classList.add("paused");
+            } else if (activePane.playing) {
+                pauseBtn.textContent = "Pause";
+                playbackStatusEl.textContent = `Playing ${activePane.stepIndex}/${activePane.steps.length}`;
+                playbackStatusEl.classList.add("playing");
+            } else {
+                pauseBtn.textContent = "Pause";
+                playbackStatusEl.textContent = "Done";
+            }
+
+            echoBtn.textContent = localEcho ? "Echo: On" : "Echo: Off";
+            echoBtn.setAttribute("aria-pressed", String(localEcho));
+            echoBtn.classList.toggle("echo-on", localEcho);
+
+            if (expandedPane) {
+                const est = expandedPane.viewer.getState();
+                overlayMeta.textContent = `${est.cols}×${est.rows} · ${est.sizeMode} · ${est.fontSize.toFixed(1)}px`;
+                overlayMirrorBtn.classList.toggle("active", est.sizeMode === "mirror");
+                overlayFitBtn.classList.toggle("active", est.sizeMode === "fit");
+                overlayPauseBtn.textContent = expandedPane.playing
+                    ? (expandedPane.paused ? "Resume" : "Pause")
+                    : "Replay";
+            }
+        }
+
+        function renderPaneMeta(pane) {
+            const st = pane.viewer.getState();
+            const root = pane.viewer.element;
+            const slot = pane.slot;
+            const scrollW = Math.max(slot.scrollWidth, root.scrollWidth);
+            const clientW = Math.min(slot.clientWidth, root.clientWidth);
+            const noOverflow = scrollW <= clientW;
+
+            const parts = [];
+            parts.push(`<span class="metric">mode <strong>${st.sizeMode}</strong></span>`);
+            parts.push(`<span class="metric">grid <strong>${st.cols}&times;${st.rows}</strong></span>`);
+            parts.push(`<span class="metric">font <strong>${st.fontSize.toFixed(1)}px</strong></span>`);
+
+            if (pane.id === "left" || st.sizeMode === "mirror") {
+                const cls = noOverflow ? "ok" : "warn";
+                const op = noOverflow ? "&le;" : "&gt;";
+                parts.push(`<span class="status-chip ${cls}">scrollWidth ${scrollW} ${op} clientWidth ${clientW}</span>`);
+            }
+
+            if (st.altScreen) {
+                parts.push(`<span class="status-chip alt">ALT ?1049h</span>`);
+            } else if (st.scrollbackLen > 0) {
+                parts.push(`<span class="metric">scrollback <strong>${st.scrollbackLen}</strong></span>`);
+            }
+
+            if (pane.id === "right" || pane.resizeLog.length > 0) {
+                const recent = pane.resizeLog.slice(-4).map((e) => `${e.cols}&times;${e.rows}`).join(" &rarr; ");
+                const label = recent ? `onResize: ${recent}` : "onResize: drag divider";
+                parts.push(`<span class="resize-trail">${label}</span>`);
+            }
+
+            pane.metaEl.innerHTML = parts.join("");
+            syncPaneButtons(pane);
+        }
+
+        const panes = [];
+
+        function updateAllReadouts() {
+            readoutRaf = 0;
+            for (const pane of panes) {
+                renderPaneMeta(pane);
+            }
+            syncToolbar();
+        }
+
+        function scheduleReadouts() {
+            if (readoutRaf === 0) {
+                readoutRaf = requestAnimationFrame(updateAllReadouts);
+            }
+        }
+
+        function setActivePane(pane) {
+            if (!pane || activePane === pane) {
+                return;
+            }
+            activePane = pane;
+            for (const p of panes) {
+                syncPaneButtons(p);
+            }
+            syncToolbar();
+        }
+
+        async function initPane(config) {
+            const viewer = await createTermiganViewer(config.slotEl, {
+                cols: config.cols,
+                rows: config.rows,
+                fontSize: 13,
+                minFontSize: 6,
+                scrollbackCap: 2000,
+                theme: THEMES["dark-github"],
+            });
+
+            const pane = {
+                id: config.id,
+                label: config.label,
+                shortLabel: config.shortLabel,
+                card: config.cardEl,
+                slot: config.slotEl,
+                metaEl: config.metaEl,
+                subtitleEl: config.subtitleEl,
+                mirrorBtn: config.mirrorBtn,
+                fitBtn: config.fitBtn,
+                expandBtn: config.expandBtn,
+                viewer,
+                sessionId: config.initialSession,
+                customTitle: "",
+                steps: [],
+                stepIndex: 0,
+                playing: false,
+                paused: false,
+                timerId: null,
+                writingPlayback: false,
+                lineChars: [],
+                resizeLog: [],
+            };
+
+            if (config.initialMode === "fit") {
+                viewer.setSizeMode("fit");
+                const st = viewer.getState();
+                pane.resizeLog.push({ cols: st.cols, rows: st.rows });
+            }
+
+            viewer.onFocus(() => {
+                setActivePane(pane);
+                scheduleReadouts();
+            });
+
+            viewer.onBlur(() => {
+                scheduleReadouts();
+            });
+
+            viewer.onTitleChange((title) => {
+                pane.customTitle = title;
+                scheduleReadouts();
+            });
+
+            viewer.onResize((cols, rows) => {
+                const last = pane.resizeLog[pane.resizeLog.length - 1];
+                if (!last || last.cols !== cols || last.rows !== rows) {
+                    pane.resizeLog.push({ cols, rows });
+                    if (pane.resizeLog.length > 24) {
+                        pane.resizeLog.shift();
+                    }
+                }
+                scheduleReadouts();
+            });
+
+            viewer.onExpandedChange((expanded) => {
+                if (expanded) {
+                    if (expandedPane && expandedPane !== pane) {
+                        expandedPane.viewer.setExpanded(false);
+                    }
+                    expandedPane = pane;
+                    setActivePane(pane);
+                } else if (expandedPane === pane) {
+                    expandedPane = null;
+                }
+                syncOverlay();
+                scheduleReadouts();
+            });
+
+            viewer.onInput((bytes) => {
+                if (pane.writingPlayback) {
+                    return;
+                }
+                const summary = formatBytesSummary(bytes);
+                inputHistory.push({ pane: pane.shortLabel, bytes: Array.from(bytes), summary });
+                if (inputHistory.length > 40) {
+                    inputHistory.shift();
+                }
+                inputLogEl.textContent = `[${pane.shortLabel}] ${summary}${localEcho ? "" : " (echo off)"}`;
+                if (localEcho) {
+                    handleLocalEcho(pane, bytes);
+                }
+                scheduleReadouts();
+            });
+
+            viewer.setKeyInterceptor((event) => {
+                if (expandedPane === pane && event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+                    event.preventDefault();
+                    pane.viewer.setExpanded(false);
+                    return "host";
+                }
+                if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && (event.code === "KeyE" || event.key.toLowerCase() === "e")) {
+                    event.preventDefault();
+                    pane.viewer.setExpanded(!pane.viewer.getState().expanded);
+                    return "host";
+                }
+                return "terminal";
+            });
+
+            config.cardEl.addEventListener("mousedown", (event) => {
+                setActivePane(pane);
+                if (event.target.closest("button")) {
+                    event.preventDefault();
+                }
+            });
+
+            config.mirrorBtn.addEventListener("click", () => {
+                setActivePane(pane);
+                viewer.setSizeMode("mirror");
+                scheduleReadouts();
+            });
+
+            config.fitBtn.addEventListener("click", () => {
+                setActivePane(pane);
+                viewer.setSizeMode("fit");
+                scheduleReadouts();
+            });
+
+            config.expandBtn.addEventListener("click", () => {
+                setActivePane(pane);
+                viewer.setExpanded(!viewer.getState().expanded);
+            });
+
+            config.slotEl.addEventListener("wheel", () => {
+                scheduleReadouts();
+            }, { passive: true });
+
+            const ro = new ResizeObserver(() => scheduleReadouts());
+            ro.observe(config.slotEl);
+
+            panes.push(pane);
+            return pane;
+        }
+
+        function setupDivider() {
+            let dragging = false;
+
+            const updateFromPointer = (clientX, clientY) => {
+                const rect = stageEl.getBoundingClientRect();
+                const vertical = window.matchMedia("(max-width: 720px)").matches;
+                if (vertical) {
+                    if (rect.height > 0) {
+                        applySplitRatio((clientY - rect.top) / rect.height);
+                    }
+                } else if (rect.width > 0) {
+                    applySplitRatio((clientX - rect.left) / rect.width);
+                }
+            };
+
+            dividerEl.addEventListener("pointerdown", (event) => {
+                dragging = true;
+                dividerEl.classList.add("active");
+                stageEl.classList.add("dragging");
+                if (typeof dividerEl.setPointerCapture === "function") {
+                    try {
+                        dividerEl.setPointerCapture(event.pointerId);
+                    } catch {}
+                }
+                event.preventDefault();
+            });
+
+            dividerEl.addEventListener("pointermove", (event) => {
+                if (dragging) {
+                    updateFromPointer(event.clientX, event.clientY);
+                }
+            });
+
+            const finishDrag = () => {
+                if (!dragging) {
+                    return;
+                }
+                dragging = false;
+                dividerEl.classList.remove("active");
+                stageEl.classList.remove("dragging");
+                scheduleReadouts();
+            };
+
+            dividerEl.addEventListener("pointerup", finishDrag);
+            dividerEl.addEventListener("pointercancel", finishDrag);
+            window.addEventListener("mouseup", finishDrag);
+
+            dividerEl.addEventListener("dblclick", () => {
+                applySplitRatio(DEFAULT_SPLIT);
+            });
+
+            dividerEl.addEventListener("keydown", (event) => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    applySplitRatio(splitRatio - 0.04);
+                } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                    event.preventDefault();
+                    applySplitRatio(splitRatio + 0.04);
+                } else if (event.key === "Home") {
+                    event.preventDefault();
+                    applySplitRatio(0.25);
+                } else if (event.key === "End") {
+                    event.preventDefault();
+                    applySplitRatio(0.75);
+                }
+            });
+        }
+
+        async function main() {
+            try {
+                const leftPane = await initPane({
+                    id: "left",
+                    label: "Mirror Pane",
+                    shortLabel: "Mirror",
+                    cols: MIRROR_COLS,
+                    rows: MIRROR_ROWS,
+                    initialMode: "mirror",
+                    initialSession: "dashboard",
+                    cardEl: document.getElementById("card-left"),
+                    slotEl: document.getElementById("slot-left"),
+                    metaEl: document.getElementById("meta-left"),
+                    subtitleEl: document.getElementById("sub-left"),
+                    mirrorBtn: document.getElementById("left-mirror"),
+                    fitBtn: document.getElementById("left-fit"),
+                    expandBtn: document.getElementById("left-expand"),
+                });
+
+                const rightPane = await initPane({
+                    id: "right",
+                    label: "Fit Pane",
+                    shortLabel: "Fit",
+                    cols: 80,
+                    rows: 24,
+                    initialMode: "fit",
+                    initialSession: "reflow",
+                    cardEl: document.getElementById("card-right"),
+                    slotEl: document.getElementById("slot-right"),
+                    metaEl: document.getElementById("meta-right"),
+                    subtitleEl: document.getElementById("sub-right"),
+                    mirrorBtn: document.getElementById("right-mirror"),
+                    fitBtn: document.getElementById("right-fit"),
+                    expandBtn: document.getElementById("right-expand"),
+                });
+
+                activePane = leftPane;
+                setupDivider();
+
+                activePaneBtn.addEventListener("click", () => {
+                    const next = activePane === leftPane ? rightPane : leftPane;
+                    setActivePane(next);
+                    next.viewer.focus();
+                });
+
+                sessionSelect.addEventListener("change", () => {
+                    if (activePane) {
+                        playSession(activePane, sessionSelect.value);
+                    }
+                });
+
+                replayBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        playSession(activePane, sessionSelect.value);
+                    }
+                });
+
+                pauseBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        togglePause(activePane);
+                    }
+                });
+
+                modeMirrorBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        activePane.viewer.setSizeMode("mirror");
+                        scheduleReadouts();
+                    }
+                });
+
+                modeFitBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        activePane.viewer.setSizeMode("fit");
+                        scheduleReadouts();
+                    }
+                });
+
+                expandBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        activePane.viewer.setExpanded(!activePane.viewer.getState().expanded);
+                    }
+                });
+
+                const applyTheme = (themeKey) => {
+                    const theme = THEMES[themeKey] || THEMES["dark-github"];
+                    for (const pane of panes) {
+                        pane.viewer.setTheme(theme);
+                        pane.card.style.background = theme.background;
+                    }
+                };
+
+                themeSelect.addEventListener("change", () => {
+                    applyTheme(themeSelect.value);
+                });
+
+                const applyFontSize = (px) => {
+                    const clamped = Math.max(10, Math.min(20, Math.round(Number(px) || 13)));
+                    fontSlider.value = String(clamped);
+                    fontValueEl.textContent = `${clamped}px`;
+                    for (const pane of panes) {
+                        pane.viewer.setFontSize(clamped);
+                    }
+                    scheduleReadouts();
+                };
+
+                fontSlider.addEventListener("input", () => {
+                    applyFontSize(fontSlider.value);
+                });
+
+                ctrlWBtn.addEventListener("mousedown", (event) => {
+                    event.preventDefault();
+                });
+
+                ctrlWBtn.addEventListener("click", () => {
+                    if (activePane) {
+                        activePane.viewer.sendKey({ key: "w", ctrl: true });
+                    }
+                });
+
+                echoBtn.addEventListener("click", () => {
+                    localEcho = !localEcho;
+                    syncToolbar();
+                });
+
+                overlayControls.addEventListener("mousedown", (event) => {
+                    if (event.target.closest("button")) {
+                        event.preventDefault();
+                    }
+                });
+
+                overlayMirrorBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        expandedPane.viewer.setSizeMode("mirror");
+                        scheduleReadouts();
+                    }
+                });
+
+                overlayFitBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        expandedPane.viewer.setSizeMode("fit");
+                        scheduleReadouts();
+                    }
+                });
+
+                overlayReplayBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        playSession(expandedPane, expandedPane.sessionId);
+                    }
+                });
+
+                overlayPauseBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        togglePause(expandedPane);
+                    }
+                });
+
+                overlayCtrlWBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        expandedPane.viewer.sendKey({ key: "w", ctrl: true });
+                    }
+                });
+
+                overlayRestoreBtn.addEventListener("click", () => {
+                    if (expandedPane) {
+                        expandedPane.viewer.setExpanded(false);
+                    }
+                });
+
+                window.addEventListener("keydown", (event) => {
+                    if (expandedPane && event.key === "Escape" && !event.defaultPrevented) {
+                        event.preventDefault();
+                        expandedPane.viewer.setExpanded(false);
+                    }
+                });
+
+                window.addEventListener("resize", () => {
+                    scheduleReadouts();
+                });
+
+                playSession(leftPane, "dashboard");
+                playSession(rightPane, "reflow");
+                updateAllReadouts();
+
+                window.__termiganPlayground = {
+                    ready: true,
+                    left: leftPane.viewer,
+                    right: rightPane.viewer,
+                    getActivePaneId: () => (activePane ? activePane.id : null),
+                    setActivePaneId: (id) => setActivePane(id === "right" ? rightPane : leftPane),
+                    playSession: (paneId, sessionId) => playSession(paneId === "right" ? rightPane : leftPane, sessionId),
+                    togglePause: (paneId) => togglePause(paneId === "right" ? rightPane : leftPane),
+                    setSplitRatio: applySplitRatio,
+                    setTheme: (key) => {
+                        themeSelect.value = key;
+                        applyTheme(key);
+                    },
+                    setFontSize: applyFontSize,
+                    setLocalEcho: (enabled) => {
+                        localEcho = Boolean(enabled);
+                        syncToolbar();
+                    },
+                    getResizeLog: (paneId) => (paneId === "left" ? leftPane.resizeLog : rightPane.resizeLog).slice(),
+                    getInputLog: () => inputHistory.slice(),
+                };
+            } catch (err) {
+                showError(`Failed to initialize Termigan playground: ${err && err.message ? err.message : String(err)}`);
+                throw err;
+            }
+        }
+
+        main();
+    </script>
+</body>
+</html>

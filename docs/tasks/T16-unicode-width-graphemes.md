@@ -2,7 +2,7 @@
 id: T16
 title: Update Unicode widths and preserve combining marks and grapheme clusters
 priority: P1
-status: todo
+status: done
 area: [core, web]
 gateways: [G2]
 depends_on: [T04, T13]
@@ -32,10 +32,10 @@ files:
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] `TerminalScreen.tla` passes `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] `docs/architecture.md` and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] State chart updated in `models/`
+- [x] `TerminalScreen.tla` passes `make models`
+- [x] Failing tests written first
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass
+- [x] `docs/architecture.md` and `.agents/brain/` notes updated

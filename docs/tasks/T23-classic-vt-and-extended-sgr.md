@@ -2,7 +2,7 @@
 id: T23
 title: Add custom tab stops, DECSTR, reverse video, and extended SGR underlines
 priority: P2
-status: todo
+status: done
 area: [core, web]
 gateways: [G2]
 depends_on: [T05, T13]
@@ -32,10 +32,10 @@ Several common VT and SGR features used by editors, spellcheckers, and ncurses a
 
 ## Process checklist
 
-- [ ] Requirements updated in `docs/requirements/`
-- [ ] State chart updated in `models/`
-- [ ] `TerminalScreen.tla` passes `make models`
-- [ ] Failing tests written first
-- [ ] Implementation matches verified model
-- [ ] `make test` and `make test-pack` pass
-- [ ] Public docs and `.agents/brain/` notes updated
+- [x] Requirements updated in `docs/requirements/`
+- [x] State chart updated in `models/`
+- [x] `TerminalScreen.tla` passes `make models`
+- [x] Failing tests written first
+- [x] Implementation matches verified model
+- [x] `make test` and `make test-pack` pass
+- [x] Public docs and `.agents/brain/` notes updated

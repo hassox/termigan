@@ -47,35 +47,35 @@ When implementing any task that crosses a gateway, follow the strict sequence in
 | [T11](T11-streaming-parser-dispatch.md) | P1 | done | 1 | core | G1 | `T04`, `T05` | Stream VT parser actions directly without per-byte list allocations |
 | [T12](T12-ring-buffer-scrollback.md) | P1 | done | 1 | core | G2 | `T09` | Replace O(n) scrollback `drop_first` with ring buffer |
 | [T13](T13-flat-frame-batched-canvas.md) | P1 | done | 1 | web | G3 | `T07`, `T08` | Use flat frame buffers and batched Canvas 2D painting |
-| [T14](T14-selection-and-clipboard-fixes.md) | P1 | todo | 2 | core, web | G2, G5 | `T12`, `T13` | Fix selection stability, wide-char double-click, logical triple-click, and paste |
+| [T14](T14-selection-and-clipboard-fixes.md) | P1 | done | 2 | core, web | G2, G5 | `T12`, `T13` | Fix selection stability, wide-char double-click, logical triple-click, and paste |
 | [T15](T15-synchronized-output-2026.md) | P1 | done | 1 | core, web | G2, G4 | `T08` | Add synchronized output (`DEC ?2026h/l`) |
-| [T16](T16-unicode-width-graphemes.md) | P1 | todo | 2 | core, web | G2 | `T04`, `T13` | Update Unicode widths and preserve combining marks and grapheme clusters |
+| [T16](T16-unicode-width-graphemes.md) | P1 | done | 2 | core, web | G2 | `T04`, `T13` | Update Unicode widths and preserve combining marks and grapheme clusters |
 | [T17](T17-kitty-keyboard-modify-other-keys.md) | P1 | done | 1 | core, web | G2, G5 | `T01` | Support modified keys and Kitty keyboard protocol |
 | [T18](T18-osc-color-and-decrqm-queries.md) | P1 | done | 0 | core, platform, web | G2, G5 | — | Reply to `OSC 10/11 ; ?` color queries and `DECRQM` mode queries |
 | [T19](T19-focus-reporting-1004.md) | P2 | done | 1 | core, web | G2, G5 | `T08` | Add focus reporting (`DEC ?1004h/l`) |
 | [T20](T20-bell-event-callback.md) | P2 | done | 1 | core, web | G2 | `T08` | Emit `onBell` callback for `BEL` (`0x07`) |
-| [T21](T21-osc8-hyperlinks-osc52-clipboard.md) | P2 | todo | 2 | core, web | G1, G2, G5 | `T11`, `T13` | Expose OSC 8 hyperlinks and OSC 52 clipboard host callbacks |
-| [T22](T22-osc133-shell-integration.md) | P2 | todo | 2 | core, platform, web | G2 | `T12` | Record OSC 133 shell integration prompt markers |
-| [T23](T23-classic-vt-and-extended-sgr.md) | P2 | todo | 2 | core, web | G2 | `T05`, `T13` | Add custom tab stops, `DECSTR`, reverse video, and extended SGR underlines |
+| [T21](T21-osc8-hyperlinks-osc52-clipboard.md) | P2 | done | 2 | core, web | G1, G2, G5 | `T11`, `T13` | Expose OSC 8 hyperlinks and OSC 52 clipboard host callbacks |
+| [T22](T22-osc133-shell-integration.md) | P2 | done | 2 | core, platform, web | G2 | `T12` | Record OSC 133 shell integration prompt markers |
+| [T23](T23-classic-vt-and-extended-sgr.md) | P2 | done | 2 | core, web | G2 | `T05`, `T13` | Add custom tab stops, `DECSTR`, reverse video, and extended SGR underlines |
 | [T24](T24-runtime-theme-and-font-api.md) | P2 | done | 1 | web | G4 | `T07` | Add runtime `setTheme`, `setFontSize`, `setMinFontSize`, `setFontFamily`, and `boldIsBright` |
 | [T25](T25-scroll-buffer-selection-apis.md) | P2 | todo | 3 | web | G4, G5 | `T14` | Add scroll, buffer, paste, and selection host APIs |
 | [T26](T26-scrollback-search-highlights.md) | P2 | todo | 4 | core, platform, web | G2, G4 | `T12`, `T13`, `T25` | Add pure-Roc scrollback search and canvas match highlights |
-| [T27](T27-geometric-box-drawing-and-cursor.md) | P2 | todo | 2 | web | — | `T13` | Draw geometric box-drawing and block glyphs and fix wide, styled, and blinking cursor |
+| [T27](T27-geometric-box-drawing-and-cursor.md) | P2 | done | 2 | web | — | `T13` | Draw geometric box-drawing and block glyphs and fix wide, styled, and blinking cursor |
 | [T28](T28-touch-and-drag-autoscroll.md) | P3 | todo | 4 | web | G4, G5 | `T14`, `T25` | Add touch scrolling, tap-to-focus, and selection drag-edge auto-scroll |
-| [T29](T29-custom-element-attributes.md) | P3 | todo | 2 | web | — | `T03`, `T24` | Expand `<termigan-viewer>` attributes with `observedAttributes` |
+| [T29](T29-custom-element-attributes.md) | P3 | done | 2 | web | — | `T03`, `T24` | Expand `<termigan-viewer>` attributes with `observedAttributes` |
 | [T30](T30-accessibility-live-region.md) | P3 | todo | 4 | web | — | `T25` | Add opt-in accessibility live output region |
 | [T31](T31-fix-npm-readme-screenshot.md) | P1 | done | 0 | packaging, docs | — | — | Fix broken README screenshot image on npm |
 | [T32](T32-ci-types-ssr-bundler-fuzz.md) | P1 | done | 1 | ci, tests | — | `T02`, `T03` | Add CI `tsc` check, SSR and bundler smoke tests, and WASM fuzzer |
-| [T33](T33-cross-browser-ci-matrix.md) | P2 | todo | 2 | ci, tests | — | `T32` | Add Firefox and WebKit browser CI checks |
+| [T33](T33-cross-browser-ci-matrix.md) | P2 | done | 2 | ci, tests | — | `T32` | Add Firefox and WebKit browser CI checks |
 | [T34](T34-vt-conformance-and-benchmarks.md) | P2 | done | 0 | tests, docs | — | — | Add VT conformance checks and performance benchmark harness |
-| [T35](T35-github-pages-playground.md) | P3 | todo | 2 | docs, ci | — | `T24` | Host static GitHub Pages interactive playground |
+| [T35](T35-github-pages-playground.md) | P3 | done | 2 | docs, ci | — | `T24` | Host static GitHub Pages interactive playground |
 
 ## Execution waves (by blocking dependency depth)
 
 - **Wave 0 (complete — 13/13 merged in PR #1):** `T01`, `T02`, `T03`, `T04`, `T05`, `T06`, `T07`, `T08`, `T09`, `T10`, `T18`, `T31`, `T34`
-- **Wave 1 (complete — 9/9 done on `wave-1`):** `T11`, `T12`, `T13`, `T15`, `T17`, `T19`, `T20`, `T24`, `T32`
-- **Wave 2 (ready next — 9 tasks):** `T14`, `T16`, `T21`, `T22`, `T23`, `T27`, `T29`, `T33`, `T35`
-- **Wave 3 (1 task):** `T25`
+- **Wave 1 (complete — 9/9 merged in PR #2):** `T11`, `T12`, `T13`, `T15`, `T17`, `T19`, `T20`, `T24`, `T32`
+- **Wave 2 (complete — 9/9 done on `wave-2`):** `T14`, `T16`, `T21`, `T22`, `T23`, `T27`, `T29`, `T33`, `T35`
+- **Wave 3 (ready next — 1 task):** `T25`
 - **Wave 4 (3 tasks):** `T26`, `T28`, `T30`
 
 ## Conflict-free parallel tracks for Wave 0

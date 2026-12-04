@@ -76,6 +76,7 @@ export function decodeFrame(bytes) {
     const flags = view.getUint8(28);
     const cursorStyle = view.getUint8(29);
     const mouseMode = view.getUint8(30);
+    const extFlags = view.getUint8(31);
     const titleSeq = view.getUint32(32, true);
     const bellSeq = view.getUint32(36, true);
     const evictedCount = view.getUint32(40, true);
@@ -103,6 +104,49 @@ export function decodeFrame(bytes) {
         offset += rowStride;
     }
 
+    const graphemes = new Map();
+    if ((extFlags & 2) !== 0) {
+        if (offset + 4 > bytes.byteLength) {
+            throw new Error(`Truncated frame grapheme count: ${bytes.byteLength}`);
+        }
+        const graphemeCount = view.getUint32(offset, true);
+        offset += 4;
+        for (let i = 0; i < graphemeCount; i++) {
+            if (offset + 2 > bytes.byteLength) {
+                throw new Error(`Truncated frame grapheme length ${i}: ${bytes.byteLength}`);
+            }
+            const byteLen = view.getUint16(offset, true);
+            offset += 2;
+            if (offset + byteLen > bytes.byteLength) {
+                throw new Error(`Truncated frame grapheme payload ${i}: ${bytes.byteLength}`);
+            }
+            graphemes.set(i, textDecoder.decode(bytes.subarray(offset, offset + byteLen)));
+            offset += byteLen;
+        }
+    }
+
+    const ulColors = new Map();
+    if ((extFlags & 4) !== 0) {
+        if (offset + 4 > bytes.byteLength) {
+            throw new Error(`Truncated frame underline color count: ${bytes.byteLength}`);
+        }
+        const ulCount = view.getUint32(offset, true);
+        offset += 4;
+        if (offset + ulCount * 8 > bytes.byteLength) {
+            throw new Error(`Truncated frame underline color table: ${bytes.byteLength}`);
+        }
+        for (let i = 0; i < ulCount; i++) {
+            const rowIdx = view.getUint16(offset, true);
+            const colIdx = view.getUint16(offset + 2, true);
+            const kind = view.getUint8(offset + 4);
+            const r = view.getUint8(offset + 5);
+            const g = view.getUint8(offset + 6);
+            const b = view.getUint8(offset + 7);
+            ulColors.set(((rowIdx << 16) | colIdx) >>> 0, { kind, r, g, b });
+            offset += 8;
+        }
+    }
+
     return {
         cols,
         rows,
@@ -119,6 +163,9 @@ export function decodeFrame(bytes) {
         sgrMouse: (flags & 32) !== 0,
         syncOutput: (flags & 64) !== 0,
         focusReporting: (flags & 128) !== 0,
+        reverseVideo: (extFlags & 1) !== 0,
+        graphemes,
+        ulColors,
         cursorStyle,
         titleSeq,
         bellSeq,
@@ -205,6 +252,30 @@ export function parseCssColorToRgb(color, fallback) {
         ];
     }
     return fallback;
+}
+
+function decodePromptMarksBytes(bytes) {
+    if (bytes.byteLength < 4) {
+        return [];
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const count = view.getUint32(0, true);
+    const marks = [];
+    for (let i = 0; i < count; i++) {
+        const off = 4 + i * 20;
+        if (off + 20 > bytes.byteLength) {
+            break;
+        }
+        const kind = String.fromCharCode(view.getUint8(off));
+        const hasExit = view.getUint8(off + 1) !== 0;
+        const exitCode = hasExit ? view.getInt32(off + 4, true) : null;
+        const rowLo = view.getUint32(off + 8, true);
+        const rowHi = view.getUint32(off + 12, true);
+        const row = rowHi * 0x100000000 + rowLo;
+        const col = view.getUint32(off + 16, true);
+        marks.push({ kind, exitCode, row, col });
+    }
+    return marks;
 }
 
 export function encodeModifiers({ shift = false, alt = false, ctrl = false, meta = false } = {}) {
@@ -381,6 +452,77 @@ export class WasmTerminalEngine {
         );
         const bytes = this._readAndFreeOut(outLen);
         return textDecoder.decode(bytes);
+    }
+
+    getHyperlinkAt(absRow, col) {
+        if (this._disposed) {
+            return null;
+        }
+        const outLen = this._exports.term_get_hyperlink(this._handle, absRow >>> 0, col >>> 0);
+        const bytes = this._readAndFreeOut(outLen);
+        if (bytes.byteLength === 0) {
+            return null;
+        }
+        const sep = bytes.indexOf(0);
+        if (sep < 0) {
+            return null;
+        }
+        return {
+            id: textDecoder.decode(bytes.subarray(0, sep)),
+            url: textDecoder.decode(bytes.subarray(sep + 1)),
+        };
+    }
+
+    takeClipboardWrites() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_take_osc52(this._handle);
+        const bytes = this._readAndFreeOut(outLen);
+        if (bytes.byteLength < 4) {
+            return [];
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const count = view.getUint32(0, true);
+        const out = [];
+        let offset = 4;
+        for (let i = 0; i < count; i++) {
+            if (offset + 2 > bytes.byteLength) {
+                break;
+            }
+            const selLen = view.getUint16(offset, true);
+            offset += 2;
+            if (offset + selLen + 4 > bytes.byteLength) {
+                break;
+            }
+            const selection = textDecoder.decode(bytes.subarray(offset, offset + selLen));
+            offset += selLen;
+            const textLen = view.getUint32(offset, true);
+            offset += 4;
+            if (offset + textLen > bytes.byteLength) {
+                break;
+            }
+            const text = textDecoder.decode(bytes.subarray(offset, offset + textLen));
+            offset += textLen;
+            out.push({ selection, text });
+        }
+        return out;
+    }
+
+    getPromptMarks() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_get_prompt_marks(this._handle);
+        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
+    }
+
+    takePromptMarks() {
+        if (this._disposed) {
+            return [];
+        }
+        const outLen = this._exports.term_take_prompt_marks(this._handle);
+        return decodePromptMarksBytes(this._readAndFreeOut(outLen));
     }
 
     liveBytes() {

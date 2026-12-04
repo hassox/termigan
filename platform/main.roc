@@ -5,12 +5,16 @@ platform ""
 		encode_mouse : Terminal, U8, U32, U32, U8, U8 -> { terminal : Terminal, out : List(U8) },
 		encode_paste : Terminal, List(U8) -> { terminal : Terminal, out : List(U8) },
 		encode_wheel : Terminal, I32, U32, U32 -> { terminal : Terminal, out : List(U8) },
+		get_hyperlink : Terminal, U32, U32 -> { terminal : Terminal, out : List(U8) },
+		get_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) },
 		get_text : Terminal, U32, U32, U32, U32 -> { terminal : Terminal, out : List(U8) },
 		get_title : Terminal -> { terminal : Terminal, out : List(U8) },
 		render : Terminal, U32, U8 -> { terminal : Terminal, out : List(U8) },
 		reset : Terminal -> Terminal,
 		resize : Terminal, U32, U32 -> Terminal,
 		set_default_colors : Terminal, U8, U8, U8, U8, U8, U8 -> Terminal,
+		take_osc52 : Terminal -> { terminal : Terminal, out : List(U8) },
+		take_prompt_marks : Terminal -> { terminal : Terminal, out : List(U8) },
 		take_replies : Terminal -> { terminal : Terminal, out : List(U8) },
 		write : Terminal, List(U8) -> Terminal
 	}
@@ -27,12 +31,16 @@ platform ""
 		"roc_encode_paste": encode_paste_host,
 		"roc_encode_wheel": encode_wheel_host,
 		"roc_free_bytes": free_bytes,
+		"roc_get_hyperlink": get_hyperlink_host,
+		"roc_get_prompt_marks": get_prompt_marks_host,
 		"roc_get_text": get_text_host,
 		"roc_get_title": get_title_host,
 		"roc_render": render_host,
 		"roc_reset": reset_host,
 		"roc_resize": resize_host,
 		"roc_set_default_colors": set_default_colors_host,
+		"roc_take_osc52": take_osc52_host,
+		"roc_take_prompt_marks": take_prompt_marks_host,
 		"roc_take_replies": take_replies_host,
 		"roc_write": write_host,
 	}
@@ -40,7 +48,7 @@ platform ""
 		inputs_dir: "targets/",
 		wasm32: {
 			inputs: ["host.o", app],
-			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_set_default_colors", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_out_ptr", "term_out_free", "term_live_bytes"],
+			exports: ["term_create", "term_destroy", "term_reset", "term_alloc_in", "term_write", "term_resize", "term_set_default_colors", "term_render", "term_encode_key", "term_encode_mouse", "term_encode_paste", "term_encode_wheel", "term_take_replies", "term_get_title", "term_get_text", "term_get_hyperlink", "term_take_osc52", "term_get_prompt_marks", "term_take_prompt_marks", "term_out_ptr", "term_out_free", "term_live_bytes"],
 		},
 	}
 
@@ -116,5 +124,29 @@ get_title_host = |state| {
 get_text_host : Box(Terminal), U32, U32, U32, U32 -> { out : List(U8), state : Box(Terminal) }
 get_text_host = |state, start_row, start_col, end_row, end_col| {
 	res = get_text(state.unbox(), start_row, start_col, end_row, end_col)
+	{ out: res.out, state: Box.box(res.terminal) }
+}
+
+get_hyperlink_host : Box(Terminal), U32, U32 -> { out : List(U8), state : Box(Terminal) }
+get_hyperlink_host = |state, abs_row, col| {
+	res = get_hyperlink(state.unbox(), abs_row, col)
+	{ out: res.out, state: Box.box(res.terminal) }
+}
+
+take_osc52_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
+take_osc52_host = |state| {
+	res = take_osc52(state.unbox())
+	{ out: res.out, state: Box.box(res.terminal) }
+}
+
+get_prompt_marks_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
+get_prompt_marks_host = |state| {
+	res = get_prompt_marks(state.unbox())
+	{ out: res.out, state: Box.box(res.terminal) }
+}
+
+take_prompt_marks_host : Box(Terminal) -> { out : List(U8), state : Box(Terminal) }
+take_prompt_marks_host = |state| {
+	res = take_prompt_marks(state.unbox())
 	{ out: res.out, state: Box.box(res.terminal) }
 }

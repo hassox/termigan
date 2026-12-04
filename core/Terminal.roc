@@ -3,10 +3,13 @@ import Codepoint
 import Color
 import Cursor
 import FrameCodec
+import Graphemes
+import Hyperlinks
 import KeyboardProtocol
 import KeyEncoder
 import Modes
 import Parser
+import PromptMarks
 import Reflow
 import Row
 import Scrollback
@@ -35,6 +38,99 @@ empty_parked_row = Row.{ cells: [], wrapped: False, wrap_pad: Row.WrapPad.NoPad,
 
 clamp_u32 : U32, { min : U32, max : U32 } -> U32
 clamp_u32 = |val, { min, max }| U32.min(U32.max(val, min), max)
+
+default_tab_stops : U32 -> List(Bool)
+default_tab_stops = |cols| {
+	var $stops = List.with_capacity(cols.to_u64())
+	for c in 0..<cols {
+		$stops = $stops.append(c > 0 and c % 8 == 0)
+	}
+	$stops
+}
+
+resize_tab_stops : List(Bool), U32 -> List(Bool)
+resize_tab_stops = |old_stops, next_cols| {
+	old_len = old_stops.len().to_u32_wrap()
+	var $stops = List.with_capacity(next_cols.to_u64())
+	for c in 0..<next_cols {
+		val = if c < old_len {
+			old_stops.get(c.to_u64()) ?? False
+		} else {
+			c > 0 and c % 8 == 0
+		}
+		$stops = $stops.append(val)
+	}
+	$stops
+}
+
+set_tab_stop : Terminal, { col : U32, active : Bool } -> Terminal
+set_tab_stop = |self, { col, active }|
+	if col >= self.cols {
+		self
+	} else {
+		stops = self.tab_stops
+		parked = { ..self, tab_stops: [] }
+		next_stops = stops.set(col.to_u64(), active) ?? crash "Terminal.set_tab_stop: column out of bounds"
+		{ ..parked, tab_stops: next_stops }
+	}
+
+advance_tab_forward : Terminal, U32 -> Terminal
+advance_tab_forward = |self, count| {
+	max_col = self.cols - 1
+	var $col = self.cursor.col
+	var $rem = count
+	while $rem > 0 and $col < max_col {
+		var $scan = $col + 1
+		while $scan < max_col {
+			is_stop = self.tab_stops.get($scan.to_u64()) ?? False
+			if is_stop {
+				break
+			}
+			$scan = $scan + 1
+		}
+		$col = $scan
+		$rem = $rem - 1
+	}
+	{ ..self, cursor: { ..self.cursor, col: $col, pending_wrap: False } }
+}
+
+advance_tab_backward : Terminal, U32 -> Terminal
+advance_tab_backward = |self, count| {
+	var $col = self.cursor.col
+	var $rem = count
+	while $rem > 0 and $col > 0 {
+		var $scan = $col - 1
+		while $scan > 0 {
+			is_stop = self.tab_stops.get($scan.to_u64()) ?? False
+			if is_stop {
+				break
+			}
+			$scan = $scan - 1
+		}
+		$col = $scan
+		$rem = $rem - 1
+	}
+	{ ..self, cursor: { ..self.cursor, col: $col, pending_wrap: False } }
+}
+
+soft_reset : Terminal -> Terminal
+soft_reset = |self| {
+	was_reversed = self.modes.reverse_video == Modes.ReverseVideo.Reversed
+	{
+		..self,
+		modes: { ..Modes.default, screen: self.modes.screen },
+		style: Style.default,
+		active_link_id: 0,
+		saved_cursor: Cursor.origin,
+		saved_style: Style.default,
+		scroll_top: 0,
+		scroll_bottom: self.rows - 1,
+		kb_proto: KeyboardProtocol.default,
+		tab_stops: default_tab_stops(self.cols),
+		cursor: { ..self.cursor, pending_wrap: False },
+		full_dirty: self.full_dirty or was_reversed,
+	}
+}
 
 set_cell_at : List(Cell), { index : U64, cell : Cell } -> List(Cell)
 set_cell_at = |cells, { index, cell }|
@@ -67,6 +163,49 @@ append_reply = |self, reply| {
 	{ ..parked_self, pending_replies: $replies }
 }
 
+sync_hyperlink_attr : Style, U16 -> Style
+sync_hyperlink_attr = |style, active_link_id|
+	if active_link_id != 0 {
+		{ ..style, attrs: U16.bitwise_or(style.attrs, Hyperlinks.attr_bit) }
+	} else {
+		{ ..style, attrs: U16.bitwise_and(style.attrs, U16.bitwise_not(Hyperlinks.attr_bit)) }
+	}
+
+grid_base_row : Terminal -> U64
+grid_base_row = |self|
+	if self.modes.is_alt_screen() {
+		0
+	} else {
+		self.scrollback.evicted() + self.scrollback.len()
+	}
+
+mono_row_for_grid : Terminal, U32 -> U64
+mono_row_for_grid = |self, row_idx| grid_base_row(self) + row_idx.to_u64()
+
+prune_osc_state : Terminal, U64 -> Terminal
+prune_osc_state = |self, evicted|
+	if self.hyperlinks.normal_span_count() == 0 and self.prompt_marks.is_empty() and self.pending_marks.is_empty() {
+		self
+	} else {
+		hl = self.hyperlinks
+		pm = self.prompt_marks
+		pending = self.pending_marks
+		parked = { ..self, hyperlinks: Hyperlinks.init, prompt_marks: PromptMarks.init, pending_marks: [] }
+		{
+			..parked,
+			hyperlinks: hl.prune_normal({ min_row: evicted, active_link_id: parked.active_link_id }),
+			prompt_marks: pm.prune(evicted),
+			pending_marks: PromptMarks.prune_pending(pending, evicted),
+		}
+	}
+
+update_hyperlinks : Terminal, (Hyperlinks -> Hyperlinks) -> Terminal
+update_hyperlinks = |self, update| {
+	hl = self.hyperlinks
+	parked = { ..self, hyperlinks: Hyperlinks.init }
+	{ ..parked, hyperlinks: update(hl) }
+}
+
 param_or : List(U32), { index : U64, default : U32 } -> U32
 param_or = |params, { index, default }| {
 	val = params.get(index) ?? 0
@@ -86,6 +225,8 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 		if lines == 0 {
 			self
 		} else {
+			prev_evicted = self.scrollback.evicted()
+			base_before = grid_base_row(self)
 			var $scrollback = self.scrollback
 			parked = { ..self, scrollback: Scrollback.init(0) }
 			should_evict = match policy {
@@ -115,7 +256,26 @@ scroll_region_up = |self, { top, bottom, count, policy }|
 					$new_grid = $new_grid.append(Row.blank_with_bg(parked.cols, parked.style.bg))
 				}
 			}
-			{ ..parked, grid: $new_grid, scrollback: $scrollback }
+			next_evicted = $scrollback.evicted()
+			scrolled = { ..parked, grid: $new_grid, scrollback: $scrollback }
+			if should_evict {
+				if next_evicted > prev_evicted {
+					prune_osc_state(scrolled, next_evicted)
+				} else {
+					scrolled
+				}
+			} else {
+				update_hyperlinks(
+					scrolled,
+					|hl|
+						hl.shift_region_up({
+							screen: scrolled.modes.screen,
+							top_row: base_before + top.to_u64(),
+							bottom_row: base_before + bottom.to_u64(),
+							lines: lines.to_u64(),
+						}),
+				)
+			}
 		}
 	}
 
@@ -141,7 +301,17 @@ scroll_region_down = |self, { top, bottom, count }|
 					$new_grid = $new_grid.append({ ..src, dirty: True })
 				}
 			}
-			{ ..self, grid: $new_grid }
+			base = grid_base_row(self)
+			update_hyperlinks(
+				{ ..self, grid: $new_grid },
+				|hl|
+					hl.shift_region_down({
+						screen: self.modes.screen,
+						top_row: base + top.to_u64(),
+						bottom_row: base + bottom.to_u64(),
+						lines: lines.to_u64(),
+					}),
+			)
 		}
 	}
 
@@ -219,7 +389,18 @@ insert_chars_in_row = |self, count| {
 			},
 		},
 	)
-	{ ..updated, cursor: { ..updated.cursor, pending_wrap: False } }
+	shifted = update_hyperlinks(
+		updated,
+		|hl|
+			hl.shift_row_right({
+				screen: updated.modes.screen,
+				abs_row: mono_row_for_grid(updated, row_idx),
+				col: col_idx,
+				count: n,
+				cols,
+			}),
+	)
+	{ ..shifted, cursor: { ..shifted.cursor, pending_wrap: False } }
 }
 
 delete_chars_in_row : Terminal, U32 -> Terminal
@@ -252,7 +433,17 @@ delete_chars_in_row = |self, count| {
 			},
 		},
 	)
-	{ ..updated, cursor: { ..updated.cursor, pending_wrap: False } }
+	shifted = update_hyperlinks(
+		updated,
+		|hl|
+			hl.shift_row_left({
+				screen: updated.modes.screen,
+				abs_row: mono_row_for_grid(updated, row_idx),
+				col: col_idx,
+				count: n,
+			}),
+	)
+	{ ..shifted, cursor: { ..shifted.cursor, pending_wrap: False } }
 }
 
 erase_chars_in_row : Terminal, U32 -> Terminal
@@ -278,7 +469,17 @@ erase_chars_in_row = |self, count| {
 			},
 		},
 	)
-	{ ..updated, cursor: { ..updated.cursor, pending_wrap: False } }
+	cleared = update_hyperlinks(
+		updated,
+		|hl|
+			hl.clear_range({
+				screen: updated.modes.screen,
+				abs_row: mono_row_for_grid(updated, row_idx),
+				start_col: col_idx,
+				end_col,
+			}),
+	)
+	{ ..cleared, cursor: { ..cleared.cursor, pending_wrap: False } }
 }
 
 erase_line : Terminal, EraseLineMode -> Terminal
@@ -315,7 +516,17 @@ erase_line = |self, mode| {
 			},
 		},
 	)
-	{ ..updated, cursor: { ..updated.cursor, pending_wrap: False } }
+	cleared = update_hyperlinks(
+		updated,
+		|hl|
+			hl.clear_range({
+				screen: updated.modes.screen,
+				abs_row: mono_row_for_grid(updated, row_idx),
+				start_col,
+				end_col,
+			}),
+	)
+	{ ..cleared, cursor: { ..cleared.cursor, pending_wrap: False } }
 }
 
 erase_display : Terminal, EraseDisplayMode -> Terminal
@@ -327,11 +538,18 @@ erase_display = |self, mode|
 			} else {
 				sb = self.scrollback
 				parked = { ..self, scrollback: Scrollback.init(0) }
-				{ ..parked, scrollback: sb.clear() }
+				next_sb = sb.clear()
+				prune_osc_state({ ..parked, scrollback: next_sb }, next_sb.evicted())
 			}
 		All => {
 			cleared = List.repeat(Row.blank_with_bg(self.cols, self.style.bg), self.rows.to_u64())
-			{ ..self, grid: cleared, full_dirty: True, cursor: { ..self.cursor, pending_wrap: False } }
+			base = grid_base_row(self)
+			next_term = { ..self, grid: cleared, full_dirty: True, cursor: { ..self.cursor, pending_wrap: False } }
+			if self.modes.is_alt_screen() {
+				update_hyperlinks(next_term, |hl| hl.clear_alt(next_term.active_link_id))
+			} else {
+				update_hyperlinks(next_term, |hl| hl.clear_normal_from({ min_row: base, active_link_id: next_term.active_link_id }))
+			}
 		}
 		ToEnd => {
 			t1 = erase_line(self, EraseLineMode.ToEnd)
@@ -341,7 +559,16 @@ erase_display = |self, mode|
 			for r in start_row..<parked.rows {
 				$grid = set_row_at($grid, { index: r.to_u64(), row: Row.blank_with_bg(parked.cols, parked.style.bg) })
 			}
-			{ ..parked, grid: $grid }
+			base = grid_base_row(parked)
+			update_hyperlinks(
+				{ ..parked, grid: $grid },
+				|hl|
+					hl.clear_rows_range({
+						screen: parked.modes.screen,
+						start_row: base + start_row.to_u64(),
+						end_row: base + parked.rows.to_u64(),
+					}),
+			)
 		}
 		ToStart => {
 			t1 = erase_line(self, EraseLineMode.ToStart)
@@ -350,9 +577,173 @@ erase_display = |self, mode|
 			for r in 0..<parked.cursor.row {
 				$grid = set_row_at($grid, { index: r.to_u64(), row: Row.blank_with_bg(parked.cols, parked.style.bg) })
 			}
-			{ ..parked, grid: $grid }
+			base = grid_base_row(parked)
+			update_hyperlinks(
+				{ ..parked, grid: $grid },
+				|hl|
+					hl.clear_rows_range({
+						screen: parked.modes.screen,
+						start_row: base,
+						end_row: base + parked.cursor.row.to_u64(),
+					}),
+			)
 		}
 	}
+
+prev_lead_cell : Terminal -> Try({ row_idx : U32, col_idx : U32, cell : Cell }, [NoPrevCell])
+prev_lead_cell = |self| {
+	row_idx = self.cursor.row
+	row = self.grid.get(row_idx.to_u64()) ?? crash "Terminal.prev_lead_cell: row index out of bounds"
+	if self.cursor.pending_wrap {
+		col = self.cursor.col
+		cell = row.cells.get(col.to_u64()) ?? crash "Terminal.prev_lead_cell: pending col out of bounds"
+		if cell.width == 0 and col > 0 {
+			lead = row.cells.get((col - 1).to_u64()) ?? crash "Terminal.prev_lead_cell: lead col out of bounds"
+			Ok({ row_idx, col_idx: col - 1, cell: lead })
+		} else if cell.width > 0 {
+			Ok({ row_idx, col_idx: col, cell })
+		} else {
+			Err(NoPrevCell)
+		}
+	} else if self.cursor.col > 0 {
+		prev_col = self.cursor.col - 1
+		cell = row.cells.get(prev_col.to_u64()) ?? crash "Terminal.prev_lead_cell: prev col out of bounds"
+		if cell.width == 0 and prev_col > 0 {
+			lead = row.cells.get((prev_col - 1).to_u64()) ?? crash "Terminal.prev_lead_cell: prev lead col out of bounds"
+			Ok({ row_idx, col_idx: prev_col - 1, cell: lead })
+		} else if cell.width > 0 {
+			Ok({ row_idx, col_idx: prev_col, cell })
+		} else {
+			Err(NoPrevCell)
+		}
+	} else {
+		Err(NoPrevCell)
+	}
+}
+
+attach_to_cell : Terminal, { row_idx : U32, col_idx : U32, cell : Cell, cp : U32 } -> Terminal
+attach_to_cell = |self, { row_idx, col_idx, cell, cp }| {
+	graphemes = self.graphemes
+	parked = { ..self, graphemes: Graphemes.empty }
+	attached = graphemes.attach({ id: cell.grapheme_id, base_cp: cell.cp, cp })
+	with_store = { ..parked, graphemes: attached.graphemes }
+	if attached.id == 0 {
+		with_store
+	} else {
+		next_cell = { ..cell, grapheme_id: attached.id }
+		update_row_at(
+			with_store,
+			{
+				row_idx,
+				update: |row| {
+					next_cells = set_cell_at(row.cells, { index: col_idx.to_u64(), cell: next_cell })
+					{ ..row, cells: next_cells, dirty: True }
+				},
+			},
+		)
+	}
+}
+
+print_base_cp : Terminal, { cp : U32, width : U8 } -> Terminal
+print_base_cp = |self, { cp, width: w }| {
+	eff_w = if (w == 2 and self.cols >= 2) 2.U32 else 1.U32
+	auto_wrap = self.modes.is_auto_wrap()
+	need_wrap = (self.cursor.pending_wrap and auto_wrap)
+		or (eff_w == 2 and self.cursor.col + 1 >= self.cols and auto_wrap)
+	t0 = if need_wrap {
+		wrap_row = self.cursor.row
+		wrap_col = self.cursor.col
+		should_blank_trailing = !self.cursor.pending_wrap and eff_w == 2 and wrap_col < self.cols
+		bg = self.style.bg
+		marked = update_row_at(
+			self,
+			{
+				row_idx: wrap_row,
+				update: |row| {
+					next_cells = if should_blank_trailing {
+						set_cell_at(row.cells, { index: wrap_col.to_u64(), cell: Cell.blank_with_bg(bg) })
+					} else {
+						row.cells
+					}
+					wrap_pad = if (should_blank_trailing) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
+					Row.{ cells: next_cells, wrapped: True, wrap_pad, dirty: True }
+				},
+			},
+		)
+		marked_hl = if should_blank_trailing {
+			update_hyperlinks(
+				marked,
+				|hl|
+					hl.clear_range({
+						screen: marked.modes.screen,
+						abs_row: mono_row_for_grid(marked, wrap_row),
+						start_col: wrap_col,
+						end_col: wrap_col + 1,
+					}),
+			)
+		} else {
+			marked
+		}
+		lf = line_feed(marked_hl)
+		{ ..lf, cursor: Cursor.{ row: lf.cursor.row, col: 0, pending_wrap: False } }
+	} else {
+		self
+	}
+
+	t1 = match t0.modes.edit_mode {
+		Insert => insert_chars_in_row(t0, eff_w)
+		Replace => t0
+	}
+	row_idx = t1.cursor.row
+	col_idx = t1.cursor.col
+	cols = t1.cols
+	style = t1.style
+	written = update_row_at(
+		t1,
+		{
+			row_idx,
+			update: |row| {
+				was_wrapped = row.wrapped
+				next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else row.wrap_pad
+				var $cells = clear_wide_overlap(row.cells, { col_idx, bg: style.bg })
+				if eff_w == 2 and col_idx + 1 < cols {
+					$cells = clear_wide_overlap($cells, { col_idx: col_idx + 1, bg: style.bg })
+					lead = Cell.from_style({ cp, style, width: 2 })
+					cont = Cell.from_style({ cp: 0, style, width: 0 })
+					$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell: lead })
+					$cells = set_cell_at($cells, { index: (col_idx + 1).to_u64(), cell: cont })
+				} else {
+					cell = Cell.from_style({ cp, style, width: 1 })
+					$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell })
+				}
+				Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
+			},
+		},
+	)
+	end_col = U32.min(col_idx + eff_w, cols)
+	linked = if written.active_link_id == 0 and written.hyperlinks.normal_span_count() == 0 and written.hyperlinks.alt_span_count() == 0 {
+		written
+	} else {
+		update_hyperlinks(
+			written,
+			|hl|
+				hl.record_cell({
+					screen: written.modes.screen,
+					abs_row: mono_row_for_grid(written, row_idx),
+					start_col: col_idx,
+					end_col,
+					link_id: written.active_link_id,
+				}),
+		)
+	}
+	t2 = { ..linked, last_cp: cp }
+	next_cursor = if col_idx + eff_w < t2.cols {
+		Cursor.{ row: row_idx, col: col_idx + eff_w, pending_wrap: False }
+	} else {
+		Cursor.{ row: row_idx, col: t2.cols - 1, pending_wrap: t2.modes.is_auto_wrap() }
+	}
+	{ ..t2, cursor: next_cursor }
+}
 
 print_cp : Terminal, U32 -> Terminal
 print_cp = |self, raw_cp| {
@@ -362,75 +753,24 @@ print_cp = |self, raw_cp| {
 	}
 	w = Codepoint.width(cp)
 	if w == 0 {
-		self
+		match prev_lead_cell(self) {
+			Ok({ row_idx, col_idx, cell }) => attach_to_cell(self, { row_idx, col_idx, cell, cp })
+			Err(NoPrevCell) => self
+		}
+	} else if Codepoint.is_skin_tone_modifier(cp) {
+		match prev_lead_cell(self) {
+			Ok({ row_idx, col_idx, cell }) if cell.cp >= 0x2600 =>
+				attach_to_cell(self, { row_idx, col_idx, cell, cp })
+			Ok(_) | Err(NoPrevCell) => print_base_cp(self, { cp, width: w })
+		}
+	} else if cp > 0x20 and self.graphemes.len() > 0 {
+		match prev_lead_cell(self) {
+			Ok({ row_idx, col_idx, cell }) if cell.grapheme_id != 0 and self.graphemes.ends_with_zwj(cell.grapheme_id) =>
+				attach_to_cell(self, { row_idx, col_idx, cell, cp })
+			Ok(_) | Err(NoPrevCell) => print_base_cp(self, { cp, width: w })
+		}
 	} else {
-		eff_w = if (w == 2 and self.cols >= 2) 2.U32 else 1.U32
-		auto_wrap = self.modes.is_auto_wrap()
-		need_wrap = (self.cursor.pending_wrap and auto_wrap)
-			or (eff_w == 2 and self.cursor.col + 1 >= self.cols and auto_wrap)
-		t0 = if need_wrap {
-			wrap_row = self.cursor.row
-			wrap_col = self.cursor.col
-			should_blank_trailing = !self.cursor.pending_wrap and eff_w == 2 and wrap_col < self.cols
-			bg = self.style.bg
-			marked = update_row_at(
-				self,
-				{
-					row_idx: wrap_row,
-					update: |row| {
-						next_cells = if should_blank_trailing {
-							set_cell_at(row.cells, { index: wrap_col.to_u64(), cell: Cell.blank_with_bg(bg) })
-						} else {
-							row.cells
-						}
-						wrap_pad = if (should_blank_trailing) Row.WrapPad.WideCharPad else Row.WrapPad.NoPad
-						Row.{ cells: next_cells, wrapped: True, wrap_pad, dirty: True }
-					},
-				},
-			)
-			lf = line_feed(marked)
-			{ ..lf, cursor: Cursor.{ row: lf.cursor.row, col: 0, pending_wrap: False } }
-		} else {
-			self
-		}
-
-		t1 = match t0.modes.edit_mode {
-			Insert => insert_chars_in_row(t0, eff_w)
-			Replace => t0
-		}
-		row_idx = t1.cursor.row
-		col_idx = t1.cursor.col
-		cols = t1.cols
-		style = t1.style
-		written = update_row_at(
-			t1,
-			{
-				row_idx,
-				update: |row| {
-					was_wrapped = row.wrapped
-					next_pad = if (col_idx + eff_w >= cols) Row.WrapPad.NoPad else row.wrap_pad
-					var $cells = clear_wide_overlap(row.cells, { col_idx, bg: style.bg })
-					if eff_w == 2 and col_idx + 1 < cols {
-						$cells = clear_wide_overlap($cells, { col_idx: col_idx + 1, bg: style.bg })
-						lead = Cell.from_style({ cp, style, width: 2 })
-						cont = Cell.from_style({ cp: 0, style, width: 0 })
-						$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell: lead })
-						$cells = set_cell_at($cells, { index: (col_idx + 1).to_u64(), cell: cont })
-					} else {
-						cell = Cell.from_style({ cp, style, width: 1 })
-						$cells = set_cell_at($cells, { index: col_idx.to_u64(), cell })
-					}
-					Row.{ cells: $cells, wrapped: was_wrapped, wrap_pad: next_pad, dirty: True }
-				},
-			},
-		)
-		t2 = { ..written, last_cp: cp }
-		next_cursor = if col_idx + eff_w < t2.cols {
-			Cursor.{ row: row_idx, col: col_idx + eff_w, pending_wrap: False }
-		} else {
-			Cursor.{ row: row_idx, col: t2.cols - 1, pending_wrap: t2.modes.is_auto_wrap() }
-		}
-		{ ..t2, cursor: next_cursor }
+		print_base_cp(self, { cp, width: w })
 	}
 }
 
@@ -444,16 +784,21 @@ enter_alt_screen = |self, save_mode|
 			KeepCursor => self
 		}
 		alt_grid = List.repeat(Row.blank(t_saved.cols), t_saved.rows.to_u64())
+		hl = t_saved.hyperlinks
+		parked_alt = { ..t_saved, hyperlinks: Hyperlinks.init }
 		{
-			..t_saved,
-			saved_normal_grid: t_saved.grid,
-			saved_normal_cols: t_saved.cols,
-			saved_normal_rows: t_saved.rows,
+			..parked_alt,
+			saved_normal_grid: parked_alt.grid,
+			saved_normal_cols: parked_alt.cols,
+			saved_normal_rows: parked_alt.rows,
 			grid: alt_grid,
 			cursor: Cursor.origin,
+			style: sync_hyperlink_attr(parked_alt.style, 0),
+			active_link_id: 0,
+			hyperlinks: hl.clear_alt(0),
 			scroll_top: 0,
-			scroll_bottom: t_saved.rows - 1,
-			modes: { ..t_saved.modes, screen: Modes.ScreenBuffer.Alternate },
+			scroll_bottom: parked_alt.rows - 1,
+			modes: { ..parked_alt.modes, screen: Modes.ScreenBuffer.Alternate },
 			full_dirty: True,
 		}
 	}
@@ -492,20 +837,32 @@ exit_alt_screen = |self, restore_mode|
 			col: clamp_u32(target_cursor.col, { min: 0, max: parked.cols - 1 }),
 			pending_wrap: False,
 		}
-		next_style = match restore_mode {
-			RestoreCursor => parked.saved_normal_style
-			KeepCursor => parked.style
-		}
-		{
-			..parked,
+		next_style = sync_hyperlink_attr(
+			match restore_mode {
+				RestoreCursor => parked.saved_normal_style
+				KeepCursor => parked.style
+			},
+			0,
+		)
+		hl = parked.hyperlinks
+		parked_hl = { ..parked, hyperlinks: Hyperlinks.init }
+		exited = {
+			..parked_hl,
 			scrollback: restored.scrollback,
 			grid: restored.grid,
 			cursor: next_cursor,
 			style: next_style,
+			active_link_id: 0,
+			hyperlinks: hl.clear_alt(0),
 			scroll_top: 0,
-			scroll_bottom: parked.rows - 1,
-			modes: { ..parked.modes, screen: Modes.ScreenBuffer.Normal },
+			scroll_bottom: parked_hl.rows - 1,
+			modes: { ..parked_hl.modes, screen: Modes.ScreenBuffer.Normal },
 			full_dirty: True,
+		}
+		if needs_reflow {
+			prune_osc_state(exited, restored.scrollback.evicted())
+		} else {
+			exited
 		}
 	}
 
@@ -518,6 +875,17 @@ apply_dec_private_mode = |self, { mode, switch }|
 				Disable => Modes.CursorKeyMode.Normal
 			}
 			{ ..self, modes: { ..self.modes, cursor_keys } }
+		}
+		5 => {
+			reverse_video = match switch {
+				Enable => Modes.ReverseVideo.Reversed
+				Disable => Modes.ReverseVideo.Normal
+			}
+			if reverse_video == self.modes.reverse_video {
+				self
+			} else {
+				{ ..self, modes: { ..self.modes, reverse_video }, full_dirty: True }
+			}
 		}
 		6 => {
 			origin_mode = match switch {
@@ -598,7 +966,7 @@ apply_dec_private_mode = |self, { mode, switch }|
 						col: clamp_u32(self.saved_cursor.col, { min: 0, max: self.cols - 1 }),
 						pending_wrap: False,
 					},
-					style: self.saved_style,
+					style: sync_hyperlink_attr(self.saved_style, self.active_link_id),
 				}
 			}
 		1049 =>
@@ -671,6 +1039,11 @@ decrqm_private_status = |modes, mode|
 		1 =>
 			match modes.cursor_keys {
 				Application => 1
+				Normal => 2
+			}
+		5 =>
+			match modes.reverse_video {
+				Reversed => 1
 				Normal => 2
 			}
 		6 =>
@@ -808,6 +1181,8 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 		mode = param_raw(params, { index: 0, default: 0 })
 		status = decrqm_ansi_status(self.modes, mode)
 		append_reply(self, "\u(001b)[${mode.to_str()};${status.to_str()}$y".to_utf8())
+	} else if intermediate == '!' and final_byte == 'p' {
+		soft_reset(self)
 	} else if intermediate != 0 {
 		self
 	} else {
@@ -864,6 +1239,7 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 				next_col = clamp_u32(col1 - 1, { min: 0, max: self.cols - 1 })
 				{ ..self, cursor: Cursor.{ row: next_row, col: next_col, pending_wrap: False } }
 			}
+			'I' => advance_tab_forward(self, param_or(params, { index: 0, default: 1 }))
 			'J' =>
 				match param_raw(params, { index: 0, default: 0 }) {
 					0 => erase_display(self, EraseDisplayMode.ToEnd)
@@ -898,6 +1274,7 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 			'S' => scroll_region_up(self, { top: self.scroll_top, bottom: self.scroll_bottom, count: param_or(params, { index: 0, default: 1 }), policy: ScrollbackPolicy.EvictToScrollback })
 			'T' => scroll_region_down(self, { top: self.scroll_top, bottom: self.scroll_bottom, count: param_or(params, { index: 0, default: 1 }) })
 			'X' => erase_chars_in_row(self, param_or(params, { index: 0, default: 1 }))
+			'Z' => advance_tab_backward(self, param_or(params, { index: 0, default: 1 }))
 			'b' => {
 				max_repeat = U64.min(self.cols.to_u64() * self.rows.to_u64(), 0xffff_ffff).to_u32_wrap()
 				repeat_count = clamp_u32(param_or(params, { index: 0, default: 1 }), { min: 1, max: max_repeat })
@@ -918,6 +1295,12 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 				next_row = clamp_u32(row1 - 1, { min: 0, max: self.rows - 1 })
 				{ ..self, cursor: Cursor.{ row: next_row, col: self.cursor.col, pending_wrap: False } }
 			}
+			'g' =>
+				match param_raw(params, { index: 0, default: 0 }) {
+					0 => set_tab_stop(self, { col: self.cursor.col, active: False })
+					3 => { ..self, tab_stops: List.repeat(False, self.cols.to_u64()) }
+					_ => self
+				}
 			'h' | 'l' => {
 				edit_mode = if (final_byte == 'h') Modes.EditMode.Insert else Modes.EditMode.Replace
 				var $term = self
@@ -928,7 +1311,7 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 				}
 				$term
 			}
-			'm' => { ..self, style: self.style.apply_sgr({ params, subparams }) }
+			'm' => { ..self, style: sync_hyperlink_attr(self.style.apply_sgr({ params, subparams }), self.active_link_id) }
 			'n' =>
 				match param_raw(params, { index: 0, default: 0 }) {
 					5 => append_reply(self, "\u(001b)[0n".to_utf8())
@@ -967,7 +1350,7 @@ apply_csi = |self, { private_prefix, intermediate, params, subparams, final_byte
 					col: clamp_u32(self.saved_cursor.col, { min: 0, max: self.cols - 1 }),
 					pending_wrap: False,
 				},
-				style: self.saved_style,
+				style: sync_hyperlink_attr(self.saved_style, self.active_link_id),
 			}
 			_ => self
 		}
@@ -998,10 +1381,11 @@ apply_esc = |self, { intermediate, final_byte }|
 						col: clamp_u32(self.saved_cursor.col, { min: 0, max: self.cols - 1 }),
 						pending_wrap: False,
 					},
-					style: self.saved_style,
+					style: sync_hyperlink_attr(self.saved_style, self.active_link_id),
 				}
 				'D' => line_feed(self)
 				'E' => line_feed({ ..self, cursor: { ..self.cursor, col: 0, pending_wrap: False } })
+				'H' => set_tab_stop(self, { col: self.cursor.col, active: True })
 				'M' => reverse_index(self)
 				'c' => {
 					..Terminal.init({ cols: self.cols, rows: self.rows, scrollback_cap: self.scrollback_cap }),
@@ -1023,10 +1407,63 @@ apply_osc = |self, { payload, terminator }|
 					Ok(next_title) => { ..self, title: next_title, title_seq: self.title_seq + 1 }
 					Err(_) => self
 				}
+			} else if before == ['8'] {
+				match Hyperlinks.parse_osc8(after) {
+					Ignore => self
+					Close => {
+						..self,
+						active_link_id: 0,
+						style: sync_hyperlink_attr(self.style, 0),
+					}
+					Open({ param_id, uri }) => {
+						hl = self.hyperlinks
+						parked = { ..self, hyperlinks: Hyperlinks.init }
+						opened = hl.open_link({ param_id, uri, active_link_id: parked.active_link_id })
+						{
+							..parked,
+							hyperlinks: opened.hyperlinks,
+							active_link_id: opened.link_id,
+							style: sync_hyperlink_attr(parked.style, opened.link_id),
+						}
+					}
+				}
 			} else if before == ['1', '0'] and after == ['?'] {
 				append_reply(self, osc_color_reply({ code: before, color: self.default_fg, terminator }))
 			} else if before == ['1', '1'] and after == ['?'] {
 				append_reply(self, osc_color_reply({ code: before, color: self.default_bg, terminator }))
+			} else if before == ['5', '2'] {
+				match Hyperlinks.parse_osc52(after) {
+					Err(Ignored) => self
+					Ok(write_item) => {
+						pending = self.pending_osc52
+						parked = { ..self, pending_osc52: [] }
+						{ ..parked, pending_osc52: Hyperlinks.enqueue_osc52(pending, write_item) }
+					}
+				}
+			} else if before == ['1', '3', '3'] {
+				if self.modes.is_alt_screen() {
+					self
+				} else {
+					match PromptMarks.parse_osc133(after) {
+						Err(Ignored) => self
+						Ok({ kind, exit }) => {
+							mark = PromptMarks.Mark.{
+								kind,
+								exit,
+								row: self.scrollback.evicted() + self.scrollback.len() + self.cursor.row.to_u64(),
+								col: self.cursor.col,
+							}
+							pm = self.prompt_marks
+							pending = self.pending_marks
+							parked = { ..self, prompt_marks: PromptMarks.init, pending_marks: [] }
+							{
+								..parked,
+								prompt_marks: pm.push(mark),
+								pending_marks: PromptMarks.push_pending(pending, mark),
+							}
+						}
+					}
+				}
 			} else {
 				self
 			}
@@ -1042,11 +1479,7 @@ execute_c0 = |self, byte|
 			next_col = if (self.cursor.col > 0) self.cursor.col - 1 else 0
 			{ ..self, cursor: { ..self.cursor, col: next_col, pending_wrap: False } }
 		}
-		9 => {
-			next_stop = ((self.cursor.col // 8) + 1) * 8
-			clamped = U32.min(next_stop, self.cols - 1)
-			{ ..self, cursor: { ..self.cursor, col: clamped, pending_wrap: False } }
-		}
+		9 => advance_tab_forward(self, 1)
 		14 => { ..self, modes: { ..self.modes, active_charset: Modes.CharsetSlot.G1 } }
 		15 => { ..self, modes: { ..self.modes, active_charset: Modes.CharsetSlot.G0 } }
 		_ => self
@@ -1116,6 +1549,8 @@ Terminal :: {
 	scrollback_cap : U32,
 	grid : List(Row),
 	scrollback : Scrollback,
+	graphemes : Graphemes,
+	tab_stops : List(Bool),
 	saved_normal_grid : List(Row),
 	saved_normal_cols : U32,
 	saved_normal_rows : U32,
@@ -1134,6 +1569,11 @@ Terminal :: {
 	title_seq : U32,
 	bell_seq : U32,
 	pending_replies : List(U8),
+	hyperlinks : Hyperlinks,
+	prompt_marks : PromptMarks,
+	active_link_id : U16,
+	pending_osc52 : List(Hyperlinks.Osc52Write),
+	pending_marks : List(PromptMarks.Mark),
 	default_fg : RgbColor,
 	default_bg : RgbColor,
 	last_cp : U32,
@@ -1149,6 +1589,8 @@ Terminal :: {
 			scrollback_cap,
 			grid: List.repeat(Row.blank(clamped_cols), clamped_rows.to_u64()),
 			scrollback: Scrollback.init(scrollback_cap.to_u64()),
+			graphemes: Graphemes.empty,
+			tab_stops: default_tab_stops(clamped_cols),
 			saved_normal_grid: [],
 			saved_normal_cols: clamped_cols,
 			saved_normal_rows: clamped_rows,
@@ -1167,6 +1609,11 @@ Terminal :: {
 			title_seq: 0,
 			bell_seq: 0,
 			pending_replies: [],
+			hyperlinks: Hyperlinks.init,
+			prompt_marks: PromptMarks.init,
+			active_link_id: 0,
+			pending_osc52: [],
+			pending_marks: [],
 			default_fg: default_theme_fg,
 			default_bg: default_theme_bg,
 			last_cp: ' ',
@@ -1259,6 +1706,44 @@ Terminal :: {
 	title_bytes : Terminal -> List(U8)
 	title_bytes = |self| self.title.to_utf8()
 
+	hyperlink_at : Terminal, { abs_row : U32, col : U32 } -> List(U8)
+	hyperlink_at = |self, { abs_row, col }| {
+		total_rows = if (self.modes.is_alt_screen()) self.rows.to_u64() else self.scrollback.len() + self.rows.to_u64()
+		abs_row64 = abs_row.to_u64()
+		if abs_row64 >= total_rows or col >= self.cols {
+			[]
+		} else {
+			row = row_by_abs_index(self, abs_row64)
+			has_flag = match row.cells.get(col.to_u64()) {
+				Ok(cell) => U16.bitwise_and(cell.attrs, Hyperlinks.attr_bit) != 0
+				Err(OutOfBounds) => False
+			}
+			if !has_flag {
+				[]
+			} else {
+				lookup_row = if (self.modes.is_alt_screen()) abs_row64 else self.scrollback.evicted() + abs_row64
+				self.hyperlinks.lookup_bytes({ screen: self.modes.screen, abs_row: lookup_row, col })
+			}
+		}
+	}
+
+	take_osc52 : Terminal -> { terminal : Terminal, bytes : List(U8) }
+	take_osc52 = |self| {
+		writes = self.pending_osc52
+		parked = { ..self, pending_osc52: [] }
+		{ terminal: parked, bytes: Hyperlinks.encode_osc52_writes(writes) }
+	}
+
+	prompt_marks_bytes : Terminal -> List(U8)
+	prompt_marks_bytes = |self| self.prompt_marks.encode_bytes()
+
+	take_prompt_marks : Terminal -> { terminal : Terminal, bytes : List(U8) }
+	take_prompt_marks = |self| {
+		pending = self.pending_marks
+		parked = { ..self, pending_marks: [] }
+		{ terminal: parked, bytes: PromptMarks.encode_list(pending) }
+	}
+
 	resize : Terminal, { cols : U32, rows : U32 } -> Terminal
 	resize = |self, { cols: raw_cols, rows: raw_rows }| {
 		next_cols = clamp_u32(raw_cols, { min: 1, max: max_cols })
@@ -1267,16 +1752,21 @@ Terminal :: {
 			self
 		} else if self.modes.is_alt_screen() {
 			next_alt = Reflow.resize_alt(self.grid, { cols: next_cols, rows: next_rows })
+			next_stops = resize_tab_stops(self.tab_stops, next_cols)
 			clamped_row = clamp_u32(self.cursor.row, { min: 0, max: next_rows - 1 })
 			clamped_col = clamp_u32(self.cursor.col, { min: 0, max: next_cols - 1 })
+			hl = self.hyperlinks
+			parked_alt = { ..self, hyperlinks: Hyperlinks.init }
 			{
-				..self,
+				..parked_alt,
 				cols: next_cols,
 				rows: next_rows,
 				grid: next_alt,
+				tab_stops: next_stops,
+				hyperlinks: hl.resize_alt({ rows: next_rows, cols: next_cols, active_link_id: parked_alt.active_link_id }),
 				saved_cursor: Cursor.{
-					row: clamp_u32(self.saved_cursor.row, { min: 0, max: next_rows - 1 }),
-					col: clamp_u32(self.saved_cursor.col, { min: 0, max: next_cols - 1 }),
+					row: clamp_u32(parked_alt.saved_cursor.row, { min: 0, max: next_rows - 1 }),
+					col: clamp_u32(parked_alt.saved_cursor.col, { min: 0, max: next_cols - 1 }),
 					pending_wrap: False,
 				},
 				cursor: Cursor.{ row: clamped_row, col: clamped_col, pending_wrap: False },
@@ -1287,7 +1777,8 @@ Terminal :: {
 		} else {
 			sb = self.scrollback
 			grid = self.grid
-			parked = { ..self, scrollback: Scrollback.init(0), grid: [] }
+			next_stops = resize_tab_stops(self.tab_stops, next_cols)
+			parked = { ..self, scrollback: Scrollback.init(0), grid: [], tab_stops: [] }
 			res = Reflow.reflow_normal({
 				scrollback: sb,
 				grid,
@@ -1296,12 +1787,13 @@ Terminal :: {
 				scrollback_cap: parked.scrollback_cap,
 				cursor: parked.cursor,
 			})
-			{
+			resized = {
 				..parked,
 				cols: next_cols,
 				rows: next_rows,
 				scrollback: res.scrollback,
 				grid: res.grid,
+				tab_stops: next_stops,
 				cursor: res.cursor,
 				saved_cursor: Cursor.{
 					row: clamp_u32(parked.saved_cursor.row, { min: 0, max: next_rows - 1 }),
@@ -1312,6 +1804,7 @@ Terminal :: {
 				scroll_bottom: next_rows - 1,
 				full_dirty: True,
 			}
+			prune_osc_state(resized, res.scrollback.evicted())
 		}
 	}
 
@@ -1345,7 +1838,7 @@ Terminal :: {
 						var $trimmed = col_start
 						for scan in col_start..=eff_end {
 							cell = row.cells.get(scan.to_u64()) ?? crash "Terminal.extract_text: trim scan index out of bounds"
-							if cell.cp != ' ' or cell.width == 0 {
+							if cell.cp != ' ' or cell.width == 0 or cell.grapheme_id != 0 {
 								$trimmed = scan + 1
 							}
 						}
@@ -1353,7 +1846,11 @@ Terminal :: {
 							for c in col_start..<$trimmed {
 								cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: trimmed cell index out of bounds"
 								if cell.width > 0 {
-									$out = Codepoint.append_utf8($out, cell.cp)
+									$out = if cell.grapheme_id == 0 {
+										Codepoint.append_utf8($out, cell.cp)
+									} else {
+										self.graphemes.append_utf8({ buf: $out, id: cell.grapheme_id, fallback_cp: cell.cp })
+									}
 								}
 							}
 						}
@@ -1361,7 +1858,11 @@ Terminal :: {
 						for c in col_start..=eff_end {
 							cell = row.cells.get(c.to_u64()) ?? crash "Terminal.extract_text: wrapped cell index out of bounds"
 							if cell.width > 0 {
-								$out = Codepoint.append_utf8($out, cell.cp)
+								$out = if cell.grapheme_id == 0 {
+									Codepoint.append_utf8($out, cell.cp)
+								} else {
+									self.graphemes.append_utf8({ buf: $out, id: cell.grapheme_id, fallback_cp: cell.cp })
+								}
 							}
 						}
 					}
@@ -1388,6 +1889,7 @@ Terminal :: {
 			cursor: self.cursor,
 			modes: self.modes,
 			visible_rows: view.visible_rows,
+			graphemes: self.graphemes,
 			scrollback_len: self.scrollback.len().to_u32_wrap(),
 			scroll_offset: view.effective_offset,
 			title_seq: self.title_seq,
@@ -1693,4 +2195,104 @@ expect {
 		and t0.encode_key({ key: "i", mods: 4 }) == "\u(001b)[27;5;105~".to_utf8()
 		and t1.encode_key({ key: "i", mods: 4 }) == "\u(001b)[105;5u".to_utf8()
 		and t2.take_replies().replies == "\u(001b)[?0u\u(001b)[>4;0m".to_utf8()
+}
+
+expect {
+	t = Terminal.init({ cols: 10, rows: 3, scrollback_cap: 10 })
+		.write("e\u(0301)\u(1f468)\u(200d)\u(1f4bb)\u(1f44b)\u(1f3fd) \u(0301)".to_utf8())
+	t_reflow = t.resize({ cols: 5, rows: 3 }).resize({ cols: 10, rows: 3 })
+	c0 = t.cell_at({ row: 0, col: 0 })?
+	c1 = t.cell_at({ row: 0, col: 1 })?
+	c2 = t.cell_at({ row: 0, col: 2 })?
+	c0.grapheme_id != 0
+		and c1.width == 2
+		and c1.grapheme_id != 0
+		and c2.width == 0
+		and c2.grapheme_id == 0
+		and t.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "e\u(0301)\u(1f468)\u(200d)\u(1f4bb)\u(1f44b)\u(1f3fd) \u(0301)".to_utf8()
+		and t_reflow.extract_text({ start_row: 0, start_col: 0, end_row: 0, end_col: 9 }) == "e\u(0301)\u(1f468)\u(200d)\u(1f4bb)\u(1f44b)\u(1f3fd) \u(0301)".to_utf8()
+}
+
+expect {
+	t0 = Terminal.init({ cols: 20, rows: 4, scrollback_cap: 10 })
+		.write("\u(001b)[3g\u(001b)[1;4H\u(001b)H\u(001b)[1;12H\u(001b)H\r\t".to_utf8())
+	t1 = t0.write("\u(001b)[I".to_utf8())
+	t2 = t1.write("\u(001b)[2Z".to_utf8())
+	t3 = t1.write("\u(001b)[0g\r\u(001b)[2I".to_utf8())
+	t4 = t0.resize({ cols: 28, rows: 4 }).write("\r\u(001b)[3I".to_utf8())
+	t0.cursor().col == 3
+		and t1.cursor().col == 11
+		and t2.cursor().col == 0
+		and t3.cursor().col == 19
+		and t4.cursor().col == 24
+}
+
+expect {
+	t0 = Terminal.init({ cols: 12, rows: 3, scrollback_cap: 10 })
+		.write("S0\r\nS1\r\nS2\r\nS3\u(001b)[?5h\u(001b)[?1h\u(001b)[2;3r\u(001b)[1;4H\u(001b)[3g\u(001b)[1;31;4:3;53;58;5;9m".to_utf8())
+	q_on = t0.write("\u(001b)[?5$p".to_utf8()).take_replies().replies
+	t1 = t0.write("\u(001b)[!p".to_utf8())
+	q_off = t1.write("\u(001b)[?5$p".to_utf8()).take_replies().replies
+	t2 = t1.write("\u(001b)[3;1H\n".to_utf8())
+	t3 = t1.write("\r\t".to_utf8())
+	t_alt = t1.write("\u(001b)[?1049h\u(001b)[?5h\u(001b)[!p".to_utf8())
+	q_on == "\u(001b)[?5;1$y".to_utf8()
+		and q_off == "\u(001b)[?5;2$y".to_utf8()
+		and t1.modes().reverse_video == Modes.ReverseVideo.Normal
+		and t1.modes().cursor_keys == Modes.CursorKeyMode.Normal
+		and t1.scrollback_len() == 1
+		and t1.cursor().row == 0
+		and t1.cursor().col == 3
+		and t2.scrollback_len() == 2
+		and t3.cursor().col == 8
+		and t_alt.modes().screen == Modes.ScreenBuffer.Alternate
+		and t_alt.modes().reverse_video == Modes.ReverseVideo.Normal
+}
+
+expect {
+	t = Terminal.init({ cols: 12, rows: 3, scrollback_cap: 5 })
+		.write("\u(001b)]8;id=l1;https://ex.io\u(0007)\u(001b)[31mA\u(001b)[0mB\u(001b)]8;;\u(0007)C".to_utf8())
+	c0 = t.cell_at({ row: 0, col: 0 })?
+	c1 = t.cell_at({ row: 0, col: 1 })?
+	c2 = t.cell_at({ row: 0, col: 2 })?
+	t_over = t.write("\u(001b)[1;1HX".to_utf8())
+	t_cleared = t.write("\u(001b)[2J".to_utf8())
+	U16.bitwise_and(c0.attrs, 4096) == 4096
+		and U16.bitwise_and(c1.attrs, 4096) == 4096
+		and U16.bitwise_and(c2.attrs, 4096) == 0
+		and t.hyperlink_at({ abs_row: 0, col: 0 }) == "l1\u(0000)https://ex.io".to_utf8()
+		and t.hyperlink_at({ abs_row: 0, col: 1 }) == "l1\u(0000)https://ex.io".to_utf8()
+		and t.hyperlink_at({ abs_row: 0, col: 2 }) == []
+		and t_over.hyperlink_at({ abs_row: 0, col: 0 }) == []
+		and t_over.hyperlink_at({ abs_row: 0, col: 1 }) == "l1\u(0000)https://ex.io".to_utf8()
+		and t_cleared.hyperlink_at({ abs_row: 0, col: 1 }) == []
+}
+
+expect {
+	t0 = Terminal.init({ cols: 12, rows: 3, scrollback_cap: 5 })
+		.write("\u(001b)]52;c;?\u(0007)\u(001b)]52;c;SGk=\u(0007)\u(001b)]52;c;bad\u(0007)".to_utf8())
+	replies = t0.take_replies()
+	taken = replies.terminal.take_osc52()
+	again = taken.terminal.take_osc52()
+	replies.replies == []
+		and taken.bytes == [1, 0, 0, 0, 1, 0, 'c', 2, 0, 0, 0, 'H', 'i']
+		and again.bytes == [0, 0, 0, 0]
+}
+
+expect {
+	t0 = Terminal.init({ cols: 12, rows: 2, scrollback_cap: 1 })
+		.write("\u(001b)]133;A\u(0007)L0\r\n\u(001b)]133;D;127\u(0007)L1\r\nL2\r\nL3".to_utf8())
+	retained = t0.prompt_marks_bytes()
+	taken = t0.take_prompt_marks()
+	again = taken.terminal.take_prompt_marks()
+	t_alt = taken.terminal.write("\u(001b)[?1049h\u(001b)]133;A\u(0007)\u(001b)[?1049l".to_utf8())
+	retained.len() == 24
+		and retained.get(0) == Ok(1)
+		and retained.get(4) == Ok('D')
+		and retained.get(5) == Ok(1)
+		and retained.get(8) == Ok(127)
+		and retained.get(12) == Ok(1)
+		and taken.bytes == retained
+		and again.bytes == [0, 0, 0, 0]
+		and t_alt.take_prompt_marks().bytes == [0, 0, 0, 0]
 }

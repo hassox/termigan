@@ -54,6 +54,26 @@ export interface TermiganState {
 	focused: boolean;
 }
 
+export interface TermiganLinkClickEvent {
+	url: string;
+	id: string;
+	event: MouseEvent;
+}
+
+export interface TermiganClipboardWriteEvent {
+	selection: string;
+	text: string;
+}
+
+export type TermiganPromptMarkKind = "A" | "B" | "C" | "D";
+
+export interface TermiganPromptMark {
+	kind: TermiganPromptMarkKind;
+	exitCode: number | null;
+	row: number;
+	col: number;
+}
+
 export type TermiganUnsubscribe = () => boolean;
 
 export type TermiganDetach = () => void;
@@ -108,6 +128,10 @@ export interface TermiganViewer {
 	onExpandedChange(fn: (expanded: boolean) => void): TermiganUnsubscribe;
 	onTitleChange(fn: (title: string) => void): TermiganUnsubscribe;
 	onBell(fn: () => void): TermiganUnsubscribe;
+	onLinkClick(fn: (detail: TermiganLinkClickEvent) => void): TermiganUnsubscribe;
+	onClipboardWrite(fn: (detail: TermiganClipboardWriteEvent) => void): TermiganUnsubscribe;
+	onCommandMark(fn: (mark: TermiganPromptMark) => void): TermiganUnsubscribe;
+	getPromptMarks(): TermiganPromptMark[];
 	getSelectedText(): string;
 	getLastCopiedText(): string;
 	getState(): TermiganState;
@@ -120,6 +144,18 @@ export function createTermiganViewer(
 ): Promise<TermiganViewer>;
 
 export class TermiganViewerElement extends HTMLElement {
+	static readonly observedAttributes: readonly [
+		"cols",
+		"rows",
+		"size-mode",
+		"font-size",
+		"min-font-size",
+		"font-family",
+		"expanded",
+	];
+	connectedCallback(): void;
+	disconnectedCallback(): void;
+	attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
 	ready(): Promise<TermiganViewer | null> | null;
 }
 

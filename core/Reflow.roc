@@ -6,7 +6,13 @@ import Scrollback
 
 is_default_blank : Cell -> Bool
 is_default_blank = |cell|
-	cell.cp == ' ' and cell.fg == Color.Default and cell.bg == Color.Default and cell.attrs == 0 and cell.width == 1
+	cell.cp == ' '
+		and cell.fg == Color.Default
+		and cell.bg == Color.Default
+		and cell.ul_color == Color.Default
+		and cell.attrs == 0
+		and cell.width == 1
+		and cell.grapheme_id == 0
 
 is_blank_row : Row -> Bool
 is_blank_row = |row| row.cells.all(is_default_blank)
@@ -148,7 +154,7 @@ Reflow :: [].{
 						if width == 2 {
 							$cur_row_cells = $cur_row_cells
 								.append(cell)
-								.append(Cell.{ cp: 0, fg: cell.fg, bg: cell.bg, attrs: cell.attrs, width: 0 })
+								.append(Cell.{ cp: 0, fg: cell.fg, bg: cell.bg, ul_color: cell.ul_color, attrs: cell.attrs, width: 0, grapheme_id: 0 })
 							$col = $col + 2
 						} else {
 							adj_cell = if (cell.width == 2) { ..cell, width: 1 } else cell

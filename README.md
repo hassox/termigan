@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Pure Roc 0.1.0 compiled to a ~228 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
+  Pure Roc 0.1.0 compiled to a ~373 KB zero-import WebAssembly binary · Zero runtime dependencies · 6 TLA+ verified gateways
 </p>
 
 <p align="center">
@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://hassox.github.io/termigan/">Live Playground</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#why-termigan">Why Termigan</a> ·
   <a href="#step-by-step-guide">Step-by-Step Guide</a> ·
@@ -77,7 +78,7 @@ Termigan separates the terminal engine from application policy. Your app owns We
 | Resizing the browser window or dragging splits | `ResizeObserver` rescales `"mirror"` panes live without sending `SIGWINCH`, or reflows soft-wrapped lines and emits `onResize` in `"fit"` mode. |
 | Zooming a terminal to full window | `setExpanded(true)` promotes the existing viewer root into the browser's CSS Top Layer using HTML Popover. Zero reconnects, zero dropped bytes, focus preserved. |
 | Leader keys and browser-reserved chords | `shouldHandleKey` lets your app claim shortcuts before encoding. `sendKey` injects `Ctrl+W` or mode-aware VT keys from host chords or toolbar buttons. |
-| Multiple terminals on one page | Every viewer owns its own ~228 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
+| Multiple terminals on one page | Every viewer owns its own ~373 KB WebAssembly instance, `<canvas>`, and hidden `<textarea>`. Ten panes share zero parser, mode, or scrollback state. |
 | Correctness and memory safety | Six component gateways (Roc VT core, WASM memory bridge, JS viewport and input controllers, and `attachPtySocket`) are model-checked in TLA+ with `everystate`, and `dispose()` releases every WebAssembly byte back to zero. |
 
 ## Step-by-Step Guide
@@ -276,7 +277,9 @@ Because Rex listens on a local Unix socket (or authenticated remote endpoint), y
 
 ## Try the Live Demo
 
-This repository includes a full multi-tab, draggable split-pane reference host in [host/index.html](host/index.html) and [host/pty-server.py](host/pty-server.py) that combines all six steps above with a floating top-layer hover bar and tmux-style `Ctrl+\`` leader chords (`h`/`j`/`k`/`l`, `o`, `;`, `%`, `"`, `z`, `x`, `c`, `n`, `p`, `1`..`9`).
+Try Termigan in your browser with no backend in the [Live Playground](https://hassox.github.io/termigan/). It replays recorded VT sessions directly against `dist/termigan.wasm` and demonstrates `"mirror"` tile scaling, `"fit"` drag-resize reflow, HTML Popover zoom, themes, font sizing, `Ctrl+W` key injection, and local echo typing.
+
+For a real local shell, this repository also includes a full multi-tab, draggable split-pane reference host in [host/index.html](host/index.html) and [host/pty-server.py](host/pty-server.py) that combines all six steps above with a floating top-layer hover bar and tmux-style `Ctrl+\`` leader chords (`h`/`j`/`k`/`l`, `o`, `;`, `%`, `"`, `z`, `x`, `c`, `n`, `p`, `1`..`9`).
 
 ```sh
 make install
