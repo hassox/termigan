@@ -122,6 +122,7 @@ Scrollback :: {
 make_tag_row : U32 -> Row
 make_tag_row = |cp| Row.{
 	cells: [{ ..Cell.blank, cp }],
+	ul_colors: [],
 	wrapped: False,
 	wrap_pad: Row.WrapPad.NoPad,
 	dirty: False,
