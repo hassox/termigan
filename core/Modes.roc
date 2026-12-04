@@ -14,6 +14,7 @@ Modes := {
 	cursor_style : Modes.CursorStyle,
 	sync_output : Modes.SyncOutput,
 	focus_reporting : Modes.FocusReporting,
+	reverse_video : Modes.ReverseVideo,
 }.{
 	is_eq : _
 
@@ -88,6 +89,10 @@ Modes := {
 		is_eq : _
 	}
 
+	ReverseVideo := [Normal, Reversed].{
+		is_eq : _
+	}
+
 	CursorStyle := [
 		Default,
 		BlinkingBlock,
@@ -142,6 +147,7 @@ Modes := {
 		cursor_style: Modes.CursorStyle.SteadyBlock,
 		sync_output: Modes.SyncOutput.Immediate,
 		focus_reporting: Modes.FocusReporting.Disabled,
+		reverse_video: Modes.ReverseVideo.Normal,
 	}
 
 	active_charset_kind : Modes -> Modes.Charset

@@ -5,6 +5,7 @@ package
 		Color,
 		Cursor,
 		FrameCodec,
+		Graphemes,
 		KeyEncoder,
 		KeyboardProtocol,
 		Modes,
