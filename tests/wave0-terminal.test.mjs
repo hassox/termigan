@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { WasmTerminalEngine, decodeFrame } from "../web/wasm-bridge.js";
+import { WasmTerminalEngine, decodeFrame, readCell } from "../web/wasm-bridge.js";
 
 const MAX_COLS = 1024;
 const MAX_ROWS = 512;
@@ -9,7 +9,8 @@ const wasmBytes = fs.readFileSync(path.resolve("dist/termigan.wasm"));
 
 function rowToString(row) {
     let out = "";
-    for (const cell of row.cells) {
+    for (let i = 0; i < row.cols; i++) {
+        const cell = readCell(row, i);
         if (cell.width > 0) {
             out += String.fromCodePoint(cell.cp);
         }
@@ -45,7 +46,7 @@ async function testDimensionClampingInit() {
         assert.equal(frame.cols, expCols, `init cols(${rawCols}) expected ${expCols}, got ${frame.cols}`);
         assert.equal(frame.rows, expRows, `init rows(${rawRows}) expected ${expRows}, got ${frame.rows}`);
         assert.equal(frame.dirtyRows.length, expRows);
-        assert.equal(frame.dirtyRows[0].cells.length, expCols);
+        assert.equal(frame.dirtyRows[0].cols, expCols);
         engine.dispose();
         assert.equal(engine.liveBytes(), 0);
     }

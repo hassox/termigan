@@ -2,6 +2,7 @@ import { MAX_COLS, MAX_ROWS, clampDimension } from "./viewport-controller.js";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 4;
 
 const moduleCache = new Map();
 
@@ -79,32 +80,23 @@ export function decodeFrame(bytes) {
 
     const dirtyRows = new Array(dirtyRowCount);
     let offset = 36;
-    const rowStride = 5 + cols * 16;
+    const cellByteLen = cols * 16;
+    const rowStride = 5 + cellByteLen;
     for (let i = 0; i < dirtyRowCount; i++) {
+        if (offset + rowStride > bytes.byteLength) {
+            throw new Error(`Truncated frame row ${i}: ${bytes.byteLength}`);
+        }
         const rowIndex = view.getUint32(offset, true);
         const rowFlags = view.getUint8(offset + 4);
         const cellStart = offset + 5;
-        const cells = new Array(cols);
-        for (let c = 0; c < cols; c++) {
-            const p = cellStart + c * 16;
-            cells[c] = {
-                cp: view.getUint32(p, true),
-                fgKind: view.getUint8(p + 4),
-                fgR: view.getUint8(p + 5),
-                fgG: view.getUint8(p + 6),
-                fgB: view.getUint8(p + 7),
-                bgKind: view.getUint8(p + 8),
-                bgR: view.getUint8(p + 9),
-                bgG: view.getUint8(p + 10),
-                bgB: view.getUint8(p + 11),
-                attrs: view.getUint16(p + 12, true),
-                width: view.getUint8(p + 14),
-            };
-        }
+        const data = bytes.slice(cellStart, cellStart + cellByteLen);
         dirtyRows[i] = {
             rowIndex,
             wrapped: (rowFlags & 1) !== 0,
-            cells,
+            cols,
+            data,
+            u32: IS_LITTLE_ENDIAN ? new Uint32Array(data.buffer) : null,
+            view: IS_LITTLE_ENDIAN ? null : new DataView(data.buffer),
         };
         offset += rowStride;
     }
@@ -126,6 +118,47 @@ export function decodeFrame(bytes) {
         cursorStyle,
         titleSeq,
         dirtyRows,
+    };
+}
+
+export function readCell(row, col) {
+    if (!row || col < 0 || col >= row.cols) {
+        return null;
+    }
+    const u32 = row.u32;
+    if (u32) {
+        const i = col * 4;
+        const w1 = u32[i + 1];
+        const w2 = u32[i + 2];
+        const w3 = u32[i + 3];
+        return {
+            cp: u32[i],
+            fgKind: w1 & 0xff,
+            fgR: (w1 >>> 8) & 0xff,
+            fgG: (w1 >>> 16) & 0xff,
+            fgB: (w1 >>> 24) & 0xff,
+            bgKind: w2 & 0xff,
+            bgR: (w2 >>> 8) & 0xff,
+            bgG: (w2 >>> 16) & 0xff,
+            bgB: (w2 >>> 24) & 0xff,
+            attrs: w3 & 0xffff,
+            width: (w3 >>> 16) & 0xff,
+        };
+    }
+    const view = row.view || new DataView(row.data.buffer, row.data.byteOffset, row.data.byteLength);
+    const p = col * 16;
+    return {
+        cp: view.getUint32(p, true),
+        fgKind: view.getUint8(p + 4),
+        fgR: view.getUint8(p + 5),
+        fgG: view.getUint8(p + 6),
+        fgB: view.getUint8(p + 7),
+        bgKind: view.getUint8(p + 8),
+        bgR: view.getUint8(p + 9),
+        bgG: view.getUint8(p + 10),
+        bgB: view.getUint8(p + 11),
+        attrs: view.getUint16(p + 12, true),
+        width: view.getUint8(p + 14),
     };
 }
 
