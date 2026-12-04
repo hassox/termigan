@@ -226,6 +226,10 @@ KeyEncoder :: [].{
 
 	encode_paste : { bytes : List(U8), modes : Modes } -> List(U8)
 	encode_paste = |{ bytes, modes }| {
+		is_bracketed = match modes.paste_mode {
+			Bracketed => True
+			Raw => False
+		}
 		var $normalized = List.with_capacity(bytes.len())
 		var $prev_cr = False
 		for byte in bytes {
@@ -236,6 +240,11 @@ KeyEncoder :: [].{
 				if !$prev_cr {
 					$normalized = $normalized.append(13)
 				}
+				$prev_cr = False
+			} else if is_bracketed and byte == 0x1b {
+				$prev_cr = False
+			} else if is_bracketed and byte == 0x9b and $normalized.last() == Ok(0xc2) {
+				$normalized = $normalized.drop_last(1)
 				$prev_cr = False
 			} else {
 				$normalized = $normalized.append(byte)
@@ -303,6 +312,67 @@ expect {
 expect {
 	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Bracketed }
 	KeyEncoder.encode_paste({ bytes: "a\nb".to_utf8(), modes }) == "\u(001b)[200~a\rb\u(001b)[201~".to_utf8()
+}
+
+## Bracketed paste strips ESC and UTF-8 C1 CSI sequences to prevent breakout.
+expect {
+	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Bracketed }
+	[
+		("", ""),
+		("\u(001b)", ""),
+		("\u(009b)", ""),
+		("hi\u(001b)[201~cmd\r", "hi[201~cmd\r"),
+		("\u(001b)[200~nested\u(001b)[201~", "[200~nested[201~"),
+		("\u(009b)201~cmd\r\n", "201~cmd\r"),
+		("\u(001b)]52;c;YQ==\u(0007)ok", "]52;c;YQ==\u(0007)ok"),
+		("a\r\u(001b)\nb", "a\r\rb"),
+		("part1\u(001b)[20", "part1[20"),
+		("1~cmd\r", "1~cmd\r"),
+	].all(
+		|(input, inner)|
+			KeyEncoder.encode_paste({ bytes: input.to_utf8(), modes })
+				== "\u(001b)[200~${inner}\u(001b)[201~".to_utf8(),
+	)
+}
+
+## Bracketed paste blocks synthesized UTF-8 C1 CSI pairs across stripped bytes.
+expect {
+	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Bracketed }
+	open = "\u(001b)[200~".to_utf8()
+	close = "\u(001b)[201~".to_utf8()
+	[
+		([0xc2, 0x1b, 0x9b], []),
+		([0xc2, 0xc2, 0x9b, 0x9b], []),
+		([0xc2, 0xc2, 0x9b], [0xc2]),
+		([0xc2, 0x1b, 'a'], [0xc2, 'a']),
+		([0xc2], [0xc2]),
+		([0x9b], [0x9b]),
+	].all(|(input, inner)|
+		KeyEncoder.encode_paste({ bytes: input, modes }) == List.join([open, inner, close]))
+}
+
+## Bracketed paste preserves valid UTF-8 sequences containing 0x9b or 0xc2.
+expect {
+	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Bracketed }
+	open = "\u(001b)[200~".to_utf8()
+	close = "\u(001b)[201~".to_utf8()
+	[
+		[0xc4, 0x9b],
+		[0xc2, 0xa0],
+		[0xc2, 0xa9],
+		[0xe4, 0xb8, 0x9b],
+		[0xf0, 0x9f, 0x98, 0x9b],
+		"ě©丛😛".to_utf8(),
+	].all(|utf8|
+		KeyEncoder.encode_paste({ bytes: utf8, modes }) == List.join([open, utf8, close]))
+}
+
+## Raw paste normalizes newlines and preserves escape and UTF-8 bytes unchanged.
+expect {
+	modes = { ..Modes.default, paste_mode: Modes.PasteMode.Raw }
+	input = "a\r\nb\nc\u(001b)[201~\u(009b)201~ě"
+	expected = "a\rb\rc\u(001b)[201~\u(009b)201~ě"
+	KeyEncoder.encode_paste({ bytes: input.to_utf8(), modes }) == expected.to_utf8()
 }
 
 ## MouseEventKind decodes wire bytes 0..2 and rejects out-of-range values.

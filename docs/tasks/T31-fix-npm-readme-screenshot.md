@@ -2,7 +2,7 @@
 id: T31
 title: Fix broken README screenshot image on npm
 priority: P1
-status: todo
+status: done
 area: [packaging, docs]
 gateways: []
 depends_on: []
@@ -24,6 +24,6 @@ files:
 
 ## Process checklist
 
-- [ ] `README.md` updated
-- [ ] `make test-pack` passes
-- [ ] `.agents/brain/` notes updated
+- [x] `README.md` updated (`assets/screenshot.png` and `assets/logo.svg` use `https://raw.githubusercontent.com/hassox/termigan/master/...`; WASM size wording updated to `~115 KB`; `docs/architecture.md` and `AGENTS.md` size-wording updates deferred to coordinator)
+- [x] `make test-pack` passes (`14` files, `assets/screenshot.png` excluded)
+- [ ] `.agents/brain/` notes updated (deferred to coordinator due to Wave 0 file ownership)
