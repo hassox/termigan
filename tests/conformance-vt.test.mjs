@@ -555,7 +555,7 @@ register("save", "DECSC/DECRC via ESC 7/8, CSI s/u, and DEC ?1048h/l save cursor
         e.write("\x1b[1;1H\x1b[0m\x1b[?1048lC");
         f = e.render(0, true);
         assert.equal(cellAt(f, 2, 5).cp, 67);
-        assert.equal(cellAt(f, 2, 5).attrs, 8);
+        assert.equal(cellAt(f, 2, 5).attrs, 8 | (1 << 9));
         assert.equal(cellAt(f, 2, 5).fgR, 3);
     });
 });
@@ -822,9 +822,9 @@ register("sgr", "SGR attribute bits, individual resets, and full reset", async (
         e.write("\x1b[22mB\x1b[23mC\x1b[24mD\x1b[25mE\x1b[27mF\x1b[28mG\x1b[29mH");
         e.write("\x1b[1;6mI\x1b[mJ");
         const f = e.render(0, true);
-        assert.equal(cellAt(f, 0, 0).attrs, 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128);
-        assert.equal(cellAt(f, 0, 1).attrs, 4 | 8 | 16 | 32 | 64 | 128);
-        assert.equal(cellAt(f, 0, 2).attrs, 8 | 16 | 32 | 64 | 128);
+        assert.equal(cellAt(f, 0, 0).attrs, 1 | 2 | 4 | 8 | (1 << 9) | 16 | 32 | 64 | 128);
+        assert.equal(cellAt(f, 0, 1).attrs, 4 | 8 | (1 << 9) | 16 | 32 | 64 | 128);
+        assert.equal(cellAt(f, 0, 2).attrs, 8 | (1 << 9) | 16 | 32 | 64 | 128);
         assert.equal(cellAt(f, 0, 3).attrs, 16 | 32 | 64 | 128);
         assert.equal(cellAt(f, 0, 4).attrs, 32 | 64 | 128);
         assert.equal(cellAt(f, 0, 5).attrs, 64 | 128);

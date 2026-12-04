@@ -141,7 +141,7 @@ expect {
 	t = Terminal.init({ cols: 10, rows: 4, scrollback_cap: 50 })
 		.write("\u(001b)[38;2;12;34;56m\u(001b)[48;5;200m\u(001b)[1;3;4;7;9mQ".to_utf8())
 	c = t.cell_at({ row: 0, col: 0 })?
-	c.fg == Color.Rgb(12, 34, 56) and c.bg == Color.Indexed(200) and c.attrs == 173
+	c.fg == Color.Rgb(12, 34, 56) and c.bg == Color.Indexed(200) and c.attrs == 685
 }
 
 ## Wide CJK glyph occupies two cells with width 2 lead and width 0 continuation.

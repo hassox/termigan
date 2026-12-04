@@ -1,8 +1,19 @@
 import Color
 
+ColorTarget := [Fg, Bg, Underline]
+
+apply_target_color : Style, { target : ColorTarget, color : Color } -> Style
+apply_target_color = |style, { target, color }|
+	match target {
+		Fg => { ..style, fg: color }
+		Bg => { ..style, bg: color }
+		Underline => { ..style, ul_color: color }
+	}
+
 Style := {
 	fg : Color,
 	bg : Color,
+	ul_color : Color,
 	attrs : U16,
 }.{
 	is_eq : _
@@ -31,10 +42,17 @@ Style := {
 	strikethrough_bit : U16
 	strikethrough_bit = 128
 
+	overline_bit : U16
+	overline_bit = 256
+
+	underline_style_mask : U16
+	underline_style_mask = 0x0e00
+
 	default : Style
 	default = Style.{
 		fg: Color.Default,
 		bg: Color.Default,
+		ul_color: Color.Default,
 		attrs: 0,
 	}
 
@@ -43,6 +61,18 @@ Style := {
 
 	without_attr : Style, U16 -> Style
 	without_attr = |self, bit| { ..self, attrs: U16.bitwise_and(self.attrs, U16.bitwise_not(bit)) }
+
+	with_underline_style : Style, U16 -> Style
+	with_underline_style = |self, style_code| {
+		cleared_mask = U16.bitwise_or(Style.underline_bit, Style.underline_style_mask)
+		base = U16.bitwise_and(self.attrs, U16.bitwise_not(cleared_mask))
+		next_attrs = if style_code >= 1 and style_code <= 5 {
+			U16.bitwise_or(base, U16.bitwise_or(Style.underline_bit, style_code * 512))
+		} else {
+			base
+		}
+		{ ..self, attrs: next_attrs }
+	}
 
 	apply_sgr : Style, { params : List(U32), subparams : List({ param_index : U8, values : List(U32) }) } -> Style
 	apply_sgr = |start_style, { params, subparams }| {
@@ -67,15 +97,27 @@ Style := {
 				4 =>
 					match subparams_for(subparams, $index) {
 						Err(NoSubparams) => {
-							$style = $style.with_attr(Style.underline_bit)
+							$style = $style.with_underline_style(1)
 						}
 						Ok(values) =>
 							match values.get(0) {
 								Ok(0) => {
-									$style = $style.without_attr(Style.underline_bit)
+									$style = $style.with_underline_style(0)
 								}
-								Ok(1) | Ok(2) | Ok(3) | Ok(4) | Ok(5) => {
-									$style = $style.with_attr(Style.underline_bit)
+								Ok(1) => {
+									$style = $style.with_underline_style(1)
+								}
+								Ok(2) => {
+									$style = $style.with_underline_style(2)
+								}
+								Ok(3) => {
+									$style = $style.with_underline_style(3)
+								}
+								Ok(4) => {
+									$style = $style.with_underline_style(4)
+								}
+								Ok(5) => {
+									$style = $style.with_underline_style(5)
 								}
 								Ok(_) | Err(OutOfBounds) => {}
 							}
@@ -92,6 +134,9 @@ Style := {
 				9 => {
 					$style = $style.with_attr(Style.strikethrough_bit)
 				}
+				21 => {
+					$style = $style.with_underline_style(2)
+				}
 				22 => {
 					$style = $style.without_attr(Style.bold_bit).without_attr(Style.dim_bit)
 				}
@@ -99,7 +144,7 @@ Style := {
 					$style = $style.without_attr(Style.italic_bit)
 				}
 				24 => {
-					$style = $style.without_attr(Style.underline_bit)
+					$style = $style.with_underline_style(0)
 				}
 				25 => {
 					$style = $style.without_attr(Style.blink_bit)
@@ -119,13 +164,28 @@ Style := {
 				49 => {
 					$style = { ..$style, bg: Color.Default }
 				}
-				38 | 48 => {
-					is_fg = param == 38
+				53 => {
+					$style = $style.with_attr(Style.overline_bit)
+				}
+				55 => {
+					$style = $style.without_attr(Style.overline_bit)
+				}
+				59 => {
+					$style = { ..$style, ul_color: Color.Default }
+				}
+				38 | 48 | 58 => {
+					target = if param == 38 {
+						ColorTarget.Fg
+					} else if param == 48 {
+						ColorTarget.Bg
+					} else {
+						ColorTarget.Underline
+					}
 					match subparams_for(subparams, $index) {
 						Ok(values) =>
 							match decode_colon_color(values) {
 								Ok(color) => {
-									$style = if (is_fg) { ..$style, fg: color } else { ..$style, bg: color }
+									$style = apply_target_color($style, { target, color })
 								}
 								Err(InvalidColor) => {}
 							}
@@ -134,8 +194,7 @@ Style := {
 								Ok(5) =>
 									if $index + 2 < effective.len() {
 										idx = (effective.get($index + 2) ?? crash "Style.apply_sgr: indexed color out of bounds").to_u8_wrap()
-										color = Color.Indexed(idx)
-										$style = if (is_fg) { ..$style, fg: color } else { ..$style, bg: color }
+										$style = apply_target_color($style, { target, color: Color.Indexed(idx) })
 										$index = $index + 2
 									} else {
 										$index = effective.len()
@@ -145,8 +204,7 @@ Style := {
 										r = (effective.get($index + 2) ?? crash "Style.apply_sgr: rgb r out of bounds").to_u8_wrap()
 										g = (effective.get($index + 3) ?? crash "Style.apply_sgr: rgb g out of bounds").to_u8_wrap()
 										b = (effective.get($index + 4) ?? crash "Style.apply_sgr: rgb b out of bounds").to_u8_wrap()
-										color = Color.Rgb(r, g, b)
-										$style = if (is_fg) { ..$style, fg: color } else { ..$style, bg: color }
+										$style = apply_target_color($style, { target, color: Color.Rgb(r, g, b) })
 										$index = $index + 4
 									} else {
 										$index = effective.len()
@@ -208,7 +266,6 @@ decode_colon_color = |values|
 		Ok(_) | Err(OutOfBounds) => Err(InvalidColor)
 	}
 
-## Style.apply_sgr sets attributes, clears them with 22..29, and resets on empty params.
 expect {
 	styled = Style.default.apply_sgr({ params: [1, 3, 38, 2, 10, 20, 30, 48, 5, 196], subparams: [] })
 	cleared = styled.apply_sgr({ params: [22, 39], subparams: [] })
@@ -221,43 +278,66 @@ expect {
 		and reset == Style.default
 }
 
-## Style.apply_sgr ignores truncated extended color sequences without applying stray attributes.
 expect Style.default.apply_sgr({ params: [38, 2, 10, 20], subparams: [] }) == Style.default
 	and Style.default.apply_sgr({ params: [38, 5], subparams: [] }) == Style.default
+	and Style.default.apply_sgr({ params: [58, 2, 10, 20], subparams: [] }) == Style.default
+	and Style.default.apply_sgr({ params: [58, 5], subparams: [] }) == Style.default
 
-## Style.apply_sgr decodes colon RGB with or without colorspace and colon 256-color for fg and bg.
 expect {
 	fg_cs = Style.default.apply_sgr({ params: [38], subparams: [{ param_index: 0, values: [2, 0, 255, 0, 128] }] })
 	fg_short = Style.default.apply_sgr({ params: [38], subparams: [{ param_index: 0, values: [2, 255, 0, 128] }] })
 	bg_cs = Style.default.apply_sgr({ params: [48], subparams: [{ param_index: 0, values: [2, 1, 10, 20, 30, 0, 5] }] })
 	bg_short = Style.default.apply_sgr({ params: [48], subparams: [{ param_index: 0, values: [2, 40, 50, 60] }] })
+	ul_cs = Style.default.apply_sgr({ params: [58], subparams: [{ param_index: 0, values: [2, 0, 12, 34, 56] }] })
+	ul_short = Style.default.apply_sgr({ params: [58], subparams: [{ param_index: 0, values: [2, 70, 80, 90] }] })
+	ul_semi = Style.default.apply_sgr({ params: [58, 5, 202], subparams: [] })
+	ul_cleared = ul_semi.apply_sgr({ params: [59], subparams: [] })
 	idx = Style.default.apply_sgr({
-		params: [38, 48],
+		params: [38, 48, 58],
 		subparams: [
 			{ param_index: 0, values: [5, 196] },
 			{ param_index: 1, values: [5, 27] },
+			{ param_index: 2, values: [5, 88] },
 		],
 	})
 	fg_cs.fg == Color.Rgb(255, 0, 128)
 		and fg_short.fg == Color.Rgb(255, 0, 128)
 		and bg_cs.bg == Color.Rgb(10, 20, 30)
 		and bg_short.bg == Color.Rgb(40, 50, 60)
+		and ul_cs.ul_color == Color.Rgb(12, 34, 56)
+		and ul_short.ul_color == Color.Rgb(70, 80, 90)
+		and ul_semi.ul_color == Color.Indexed(202)
+		and ul_cleared.ul_color == Color.Default
 		and idx.fg == Color.Indexed(196)
 		and idx.bg == Color.Indexed(27)
+		and idx.ul_color == Color.Indexed(88)
 }
 
-## Style.apply_sgr toggles underline for 4:0 and 4:1..4:5 and ignores values above 5.
 expect {
-	on_all = [1.U32, 2, 3, 4, 5].all(|v|
-		Style.default.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [v] }] }).attrs == Style.underline_bit)
-	underlined = Style.default.with_attr(Style.underline_bit)
-	off = underlined.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [0] }] })
+	on_all = [1.U32, 2, 3, 4, 5].all(
+		|v|
+			Style.default.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [v] }] }).attrs
+				== U16.bitwise_or(Style.underline_bit, v.to_u16_wrap() * 512),
+	)
+	single = Style.default.apply_sgr({ params: [4], subparams: [] })
+	dbl = Style.default.apply_sgr({ params: [21], subparams: [] })
+	off_colon = dbl.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [0] }] })
+	off_24 = dbl.apply_sgr({ params: [24], subparams: [] })
 	ignored_on = Style.default.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [6] }] })
-	ignored_off = underlined.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [6] }] })
-	on_all and off.attrs == 0 and ignored_on.attrs == 0 and ignored_off.attrs == Style.underline_bit
+	ignored_off = dbl.apply_sgr({ params: [4], subparams: [{ param_index: 0, values: [6] }] })
+	over_on = Style.default.apply_sgr({ params: [53], subparams: [] })
+	over_off = over_on.apply_sgr({ params: [55], subparams: [] })
+	on_all
+		and single.attrs == 520
+		and dbl.attrs == 1032
+		and off_colon.attrs == 0
+		and off_24.attrs == 0
+		and ignored_on.attrs == 0
+		and ignored_off.attrs == 1032
+		and over_on.attrs == 256
+		and over_off.attrs == 0
 }
 
-## Style.apply_sgr mixes colon and semicolon params and isolates truncated colon color entries.
 expect {
 	mixed = Style.default.apply_sgr({
 		params: [1, 4, 38, 48, 5, 200],
@@ -278,14 +358,14 @@ expect {
 		params: [48, 7],
 		subparams: [{ param_index: 0, values: [5] }],
 	})
-	unsupported = Style.default.apply_sgr({
+	with_ul = Style.default.apply_sgr({
 		params: [38, 58, 1],
 		subparams: [
 			{ param_index: 0, values: [3, 0, 10, 20, 30] },
 			{ param_index: 1, values: [2, 0, 255, 0, 0] },
 		],
 	})
-	mixed.attrs == 9
+	mixed.attrs == 1545
 		and mixed.fg == Color.Rgb(255, 100, 0)
 		and mixed.bg == Color.Indexed(200)
 		and trunc_rgb.fg == Color.Default
@@ -294,6 +374,7 @@ expect {
 		and trunc_rgb3.attrs == Style.italic_bit
 		and trunc_idx.bg == Color.Default
 		and trunc_idx.attrs == Style.inverse_bit
-		and unsupported.fg == Color.Default
-		and unsupported.attrs == Style.bold_bit
+		and with_ul.fg == Color.Default
+		and with_ul.ul_color == Color.Rgb(255, 0, 0)
+		and with_ul.attrs == Style.bold_bit
 }
