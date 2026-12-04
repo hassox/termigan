@@ -25,3 +25,9 @@ jobs:
         run: make test
       - name: Verify npm package bundle
         run: make test-pack
+      - name: Type-check TypeScript declarations
+        run: npx --yes --package=typescript@5.8 -- tsc --noEmit --strict --noUnusedLocals --noUnusedParameters --target es2022 --module nodenext --moduleResolution nodenext tests/types-check.ts
+      - name: Run deterministic WASM fuzz test
+        run: node tests/fuzz-wasm.test.mjs
+      - name: Verify esbuild bundler smoke test
+        run: npx --yes --package=esbuild@0.25 -- node tests/bundler-smoke.mjs --require
